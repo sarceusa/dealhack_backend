@@ -1,0 +1,14 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello {{ seller_name }},</p>
+<p>{{ broker_name }} at {{ brand }} has prepared your <strong>Seller Interview</strong> for {{ company_name }}. Your answers help us present the business accurately and professionally to qualified buyers.</p>
+<p><strong>What we need from you</strong></p>
+<ul>
+<li>Review the answers we prefilled and correct anything inaccurate.</li>
+<li>Complete the open questions. Mark a question "Not applicable" if it does not apply.</li>
+<li>Upload supporting documents if helpful, then click <strong>Finish document</strong>.</li>
+</ul>
+<p>Your work saves automatically, and you can return to the same link at any time. No account or software is required.</p>
+<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Open my Seller Interview</a></p>
+<p style="font-size:13px;color:#6b7385">This secure link expires on {{ expires }}. Please do not forward it.</p>
+<p>Questions? Reply to {{ broker_name }} at {{ broker_email }}.</p>
+{% endblock %}

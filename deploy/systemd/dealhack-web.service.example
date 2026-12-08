@@ -1,0 +1,18 @@
+[Unit]
+Description=DealHack Django web
+After=network.target postgresql.service redis-server.service
+[Service]
+User=dealhack
+Group=dealhack
+WorkingDirectory=/opt/dealhack/backend
+EnvironmentFile=/etc/dealhack/dealhack.env
+ExecStart=/opt/dealhack/venv/bin/gunicorn config.wsgi:application --bind 127.0.0.1:8000 --workers 2 --timeout 60
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dealhack /var/log/dealhack
+[Install]
+WantedBy=multi-user.target

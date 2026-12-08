@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes: [redisdata:/data]
+  web:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1:8088:8000"]
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    depends_on: {db: {condition: service_healthy}, redis: {condition: service_started}}
+    volumes: [private_media:/app/private_media]
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on: {db: {condition: service_healthy}, redis: {condition: service_started}}
+    volumes: [private_media:/app/private_media]
+  scheduler:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+    depends_on: {db: {condition: service_healthy}, redis: {condition: service_started}}
+volumes:
+  pgdata: {}
+  redisdata: {}
+  private_media: {}

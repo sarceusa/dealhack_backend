@@ -1,0 +1,4250 @@
+[
+  {
+    "referenceId": "DH-LIST-001",
+    "exampleNumber": 1,
+    "emailSubject": "Foldies OM Final",
+    "sourceFile": "01_Foldies_OM_Final.docx",
+    "sourceSha256": "62237b6ba06a637156d4cc24ab0edc023463b24c0588fabf22ccae7b54c0619e",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Dec 9th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Premium Folding Sunglasses eCommerce Brand Since 2016 | 22% Repeat Orders | $98 AOV & $45 CAC | Seller Financing",
+      "bbs": "Premium Folding Sunglasses eCom Brand Since 2016 | 22% Repeat Orders",
+      "subtitle": "$98 AOV & $45 CAC | Seller Financing",
+      "websiteCharacterCount": 112,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 36
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM - Dec 9th",
+      "Website Title:",
+      "Premium Folding Sunglasses eCommerce Brand Since 2016 | 22% Repeat Orders | $98 AOV & $45 CAC | Seller Financing",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Premium Folding Sunglasses eCom Brand Since 2016 | 22% Repeat Orders",
+      "BBS Subtitle:",
+      "$98 AOV & $45 CAC | Seller Financing",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM - Dec 9th\nWebsite Title:\nPremium Folding Sunglasses eCommerce Brand Since 2016 | 22% Repeat Orders | $98 AOV & $45 CAC | Seller Financing\nBBS & All Other Sites Title (<70 characters):\nPremium Folding Sunglasses eCom Brand Since 2016 | 22% Repeat Orders\nBBS Subtitle:\n$98 AOV & $45 CAC | Seller Financing\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-002",
+    "exampleNumber": 2,
+    "emailSubject": "Surfboards OM Final",
+    "sourceFile": "02_Surfboards_OM_Final.docx",
+    "sourceSha256": "263845f64fc5f8f0653d06883f6c4e7f30ccc44879823f005f5abd55f7c6ad87",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Dec 2nd | AM - Dec 22nd",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Surfing Lifestyle eCommerce Brand | 21-Years on Amazon | 4.9 Star Average Rating | $104 AOV | 8400+ Active SKUs",
+      "bbs": "SBA Pre-Qual Surfing Lifestyle eCom Brand | 21-Year History- 4.9 Stars",
+      "subtitle": "$104 AOV | 8400+ Active SKUs | 75,000+ Email Subs",
+      "websiteCharacterCount": 129,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 49
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM - Dec 2nd | AM - Dec 22nd",
+      "Website Title:",
+      "SBA Pre-Qualified Surfing Lifestyle eCommerce Brand | 21-Years on Amazon | 4.9 Star Average Rating | $104 AOV | 8400+ Active SKUs",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Surfing Lifestyle eCom Brand | 21-Year History- 4.9 Stars",
+      "BBS Subtitle:",
+      "$104 AOV | 8400+ Active SKUs | 75,000+ Email Subs",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM - Dec 2nd | AM - Dec 22nd\nWebsite Title:\nSBA Pre-Qualified Surfing Lifestyle eCommerce Brand | 21-Years on Amazon | 4.9 Star Average Rating | $104 AOV | 8400+ Active SKUs\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Surfing Lifestyle eCom Brand | 21-Year History- 4.9 Stars\nBBS Subtitle:\n$104 AOV | 8400+ Active SKUs | 75,000+ Email Subs\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-003",
+    "exampleNumber": 3,
+    "emailSubject": "ePrague Knives Relaunch Final",
+    "sourceFile": "03_ePrague_Knives_Relaunch_Final.docx",
+    "sourceSha256": "581e6fff4348abaf7796eebad1a3c848b36888f531973529ee5c68205ab26d28",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Dec 4th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified eCommerce Brand | Japanese Knives | 16-Year Brand | 40% Repeat Customers | $545K in Inventory (Retail Value)",
+      "bbs": "SBA Pre-Qual eCom Brand | Japanese Knives | 16-Year Brand",
+      "subtitle": "40% Repeat Customers | $545K in Inventory (Retail Value)",
+      "websiteCharacterCount": 126,
+      "bbsCharacterCount": 57,
+      "subtitleCharacterCount": 56
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM - Dec 4th",
+      "Website Title:",
+      "SBA Pre-Qualified eCommerce Brand | Japanese Knives | 16-Year Brand | 40% Repeat Customers | $545K in Inventory (Retail Value)",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual eCom Brand | Japanese Knives | 16-Year Brand",
+      "BBS Subtitle:",
+      "40% Repeat Customers | $545K in Inventory (Retail Value)",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM - Dec 4th\nWebsite Title:\nSBA Pre-Qualified eCommerce Brand | Japanese Knives | 16-Year Brand | 40% Repeat Customers | $545K in Inventory (Retail Value)\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual eCom Brand | Japanese Knives | 16-Year Brand\nBBS Subtitle:\n40% Repeat Customers | $545K in Inventory (Retail Value)\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-004",
+    "exampleNumber": 4,
+    "emailSubject": "WRK Marketing OM Final",
+    "sourceFile": "04_WRK_Marketing_OM_Final.docx",
+    "sourceSha256": "8d79fac6aa9132f5892599a39e2cb96a66cd1e3e2d0b6642dda11851c352c53b",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Dec 1st | AM - Dec 21st",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Performance Marketing Agency | eCom & Home Services Companies | Strong Growth | Semi-Absentee with Full Management Team",
+      "bbs": "SBA Pre-Qual Performance Marketing Agency- eCom & Home Service Clients",
+      "subtitle": "Strong Growth | Semi-Absentee | Full Management Team | 48 Clients",
+      "websiteCharacterCount": 137,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 65
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Agency Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM - Dec 1st | AM - Dec 21st",
+      "Website Title:",
+      "SBA Pre-Qualified Performance Marketing Agency | eCom & Home Services Companies | Strong Growth | Semi-Absentee with Full Management Team",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Performance Marketing Agency- eCom & Home Service Clients",
+      "BBS Subtitle:",
+      "Strong Growth | Semi-Absentee | Full Management Team | 48 Clients",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Agency Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM - Dec 1st | AM - Dec 21st\nWebsite Title:\nSBA Pre-Qualified Performance Marketing Agency | eCom & Home Services Companies | Strong Growth | Semi-Absentee with Full Management Team\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Performance Marketing Agency- eCom & Home Service Clients\nBBS Subtitle:\nStrong Growth | Semi-Absentee | Full Management Team | 48 Clients\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Agency is Represented by:\nWebsiteClosers.com\nAgency Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-005",
+    "exampleNumber": 5,
+    "emailSubject": "Chalmers Gibbs Architects OM FINAL",
+    "sourceFile": "05_Chalmers_Gibbs_Architects_OM_FINAL.docx",
+    "sourceSha256": "1dcb671f60483558ddd2ab829033f5d6240cb078857c6f30d3319e7be2426c18",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM Tomorrow | PM Dec 7th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands | Strong 2027 Backlog | Established Team | Major Provider of Architectural Design on the Islands",
+      "bbs": "65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands",
+      "subtitle": "Strong 2027 Backlog | Established Team | Major Provider on the Islands",
+      "websiteCharacterCount": 164,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 70
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Architectural Firm is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM Tomorrow | PM Dec 7th",
+      "Website Title:",
+      "65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands | Strong 2027 Backlog | Established Team | Major Provider of Architectural Design on the Islands",
+      "BBS & All Other Sites Title (<70 characters):",
+      "65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands",
+      "BBS Subtitle:",
+      "Strong 2027 Backlog | Established Team | Major Provider on the Islands",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Architectural Firm is Represented by:",
+      "WebsiteClosers.com",
+      "Technology Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM Tomorrow | PM Dec 7th\nWebsite Title:\n65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands | Strong 2027 Backlog | Established Team | Major Provider of Architectural Design on the Islands\nBBS & All Other Sites Title (<70 characters):\n65+ Year Architecture Firm | Zero-Down Acquisition | Cayman Islands\nBBS Subtitle:\nStrong 2027 Backlog | Established Team | Major Provider on the Islands\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Architectural Firm is Represented by:\nWebsiteClosers.com\nTechnology Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "164 characters; maximum 140"
+      },
+      {
+        "code": "RELATIVE_BLAST_DATE",
+        "severity": "warning",
+        "detail": "Relative blast date requires an authoritative reference date"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-006",
+    "exampleNumber": 6,
+    "emailSubject": "EasyNinja OM Final",
+    "sourceFile": "06_EasyNinja_OM_Final.docx",
+    "sourceSha256": "3ce8b0160d28c87bcbb9914f652e0302265d4f554255dd9529a402dbacd0365a",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Dec 3rd | AM - Dec 18th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "AI SaaS Company | Google Business Profile Software | $2.9M ARR | 1,400+ Active Clients | 76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses",
+      "bbs": "AI SaaS | Google Business Profile Software | $2.9M ARR | 1,400 Clients",
+      "subtitle": "76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses",
+      "websiteCharacterCount": 147,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 58
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This SaaS Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "SaaS Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   PM - Dec 3rd | AM - Dec 18th",
+      "Website Title:",
+      "AI SaaS Company | Google Business Profile Software | $2.9M ARR | 1,400+ Active Clients | 76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses",
+      "BBS & All Other Sites Title (<70 characters):",
+      "AI SaaS | Google Business Profile Software | $2.9M ARR | 1,400 Clients",
+      "BBS Subtitle:",
+      "76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This SaaS Company is Represented by:",
+      "WebsiteClosers.com",
+      "SaaS Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   PM - Dec 3rd | AM - Dec 18th\nWebsite Title:\nAI SaaS Company | Google Business Profile Software | $2.9M ARR | 1,400+ Active Clients | 76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses\nBBS & All Other Sites Title (<70 characters):\nAI SaaS | Google Business Profile Software | $2.9M ARR | 1,400 Clients\nBBS Subtitle:\n76% Gross Margin | 4.9 Stars from 15,000+ Local Businesses\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis SaaS Company is Represented by:\nWebsiteClosers.com\nSaaS Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "147 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-007",
+    "exampleNumber": 7,
+    "emailSubject": "TVAppBuilder OM Final",
+    "sourceFile": "07_TVAppBuilder_OM_Final.docx",
+    "sourceSha256": "c7e1db0c3630c1cba3f2a15433947269ec8c7cd1ec660381ec77e6aad235a164",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 14th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SaaS Company | Streaming TV App Development | 100% Recurring Revenue | $550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions",
+      "bbs": "SaaS Company | Streaming TV App Development | 100% Recurring Revenue",
+      "subtitle": "$550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions",
+      "websiteCharacterCount": 141,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 70
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This SaaS Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "SaaS Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 14th",
+      "Website Title:",
+      "SaaS Company | Streaming TV App Development | 100% Recurring Revenue | $550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SaaS Company | Streaming TV App Development | 100% Recurring Revenue",
+      "BBS Subtitle:",
+      "$550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This SaaS Company is Represented by:",
+      "WebsiteClosers.com",
+      "SaaS Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 14th\nWebsite Title:\nSaaS Company | Streaming TV App Development | 100% Recurring Revenue | $550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions\nBBS & All Other Sites Title (<70 characters):\nSaaS Company | Streaming TV App Development | 100% Recurring Revenue\nBBS Subtitle:\n$550K ARR Run Rate | 200,000 Monthly Visits | 647 Active Subscriptions\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis SaaS Company is Represented by:\nWebsiteClosers.com\nSaaS Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "141 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-008",
+    "exampleNumber": 8,
+    "emailSubject": "MJD Marketing Relaunch Final",
+    "sourceFile": "08_MJD_Marketing_Relaunch_Final.docx",
+    "sourceSha256": "bdbcc144b854d721caee0f984e86a2ecf926ed709725d0cd40718b50119a0e56",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 17th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "eCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed | $30M Lifetime Sales | 90% Repeat Order Rate | 719,300+ Community Members",
+      "bbs": "eCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed",
+      "subtitle": "$30M in Lifetime Sales | 90% Repeat Orders | 719K+ Community Members",
+      "websiteCharacterCount": 145,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 68
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 17th",
+      "Website Title:",
+      "eCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed | $30M Lifetime Sales | 90% Repeat Order Rate | 719,300+ Community Members",
+      "BBS & All Other Sites Title (<70 characters):",
+      "eCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed",
+      "BBS Subtitle:",
+      "$30M in Lifetime Sales | 90% Repeat Orders | 719K+ Community Members",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 17th\nWebsite Title:\neCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed | $30M Lifetime Sales | 90% Repeat Order Rate | 719,300+ Community Members\nBBS & All Other Sites Title (<70 characters):\neCommerce Brand of Glass Pipes & Smoking Accessories | Seller Financed\nBBS Subtitle:\n$30M in Lifetime Sales | 90% Repeat Orders | 719K+ Community Members\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "145 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-009",
+    "exampleNumber": 9,
+    "emailSubject": "RevExperts OM Final",
+    "sourceFile": "09_RevExperts_OM_Final.docx",
+    "sourceSha256": "d8384690a49f83bcdbdf506e9605892431585ec5f5ee5204b54955ea38fa8890",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 16th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Digital Marketing Agency | Built for Contractors | Semi-Absentee with Full Team | 48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating",
+      "bbs": "SBA Pre-Qual Digital Marketing Agency for Contractors | Semi-Absentee",
+      "subtitle": "48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating",
+      "websiteCharacterCount": 166,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 66
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Agency Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 16th",
+      "Website Title:",
+      "SBA Pre-Qualified Digital Marketing Agency | Built for Contractors | Semi-Absentee with Full Team | 48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Digital Marketing Agency for Contractors | Semi-Absentee",
+      "BBS Subtitle:",
+      "48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Agency Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 16th\nWebsite Title:\nSBA Pre-Qualified Digital Marketing Agency | Built for Contractors | Semi-Absentee with Full Team | 48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Digital Marketing Agency for Contractors | Semi-Absentee\nBBS Subtitle:\n48 Active Clients | 93% Recurring Revenue | 4.9 Star Google Rating\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Agency is Represented by:\nWebsiteClosers.com\nAgency Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "166 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-010",
+    "exampleNumber": 10,
+    "emailSubject": "Nexum Relaunch Final",
+    "sourceFile": "10_Nexum_Relaunch_Final.docx",
+    "sourceSha256": "292b06942b88e551a783b8b9897f5496a02ade5dd6e397d7e56f80c9e0a7650f",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 15th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Performance Marketing Network | 120 Active Affiliates | Zero Ad Spend | Seller Financing | Pay Per Action Model | Strong YOY Growth",
+      "bbs": "Performance Marketing Network | 120 Active Affiliates | Zero Ad Spend",
+      "subtitle": "Seller Financing | Pay Per Action Model | Strong YOY Growth",
+      "websiteCharacterCount": 131,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 59
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 15th",
+      "Website Title:",
+      "Performance Marketing Network | 120 Active Affiliates | Zero Ad Spend | Seller Financing | Pay Per Action Model | Strong YOY Growth",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Performance Marketing Network | 120 Active Affiliates | Zero Ad Spend",
+      "BBS Subtitle:",
+      "Seller Financing | Pay Per Action Model | Strong YOY Growth",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 15th\nWebsite Title:\nPerformance Marketing Network | 120 Active Affiliates | Zero Ad Spend | Seller Financing | Pay Per Action Model | Strong YOY Growth\nBBS & All Other Sites Title (<70 characters):\nPerformance Marketing Network | 120 Active Affiliates | Zero Ad Spend\nBBS Subtitle:\nSeller Financing | Pay Per Action Model | Strong YOY Growth\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-011",
+    "exampleNumber": 11,
+    "emailSubject": "Natemia OM Final",
+    "sourceFile": "11_Natemia_OM_Final.docx",
+    "sourceSha256": "3d6c003385a35d9f846ce8ae9fe0b59eab23617b5aecb78c42e505168a4d0008",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 11th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Amazon FBA eCommerce Brand | Baby & Toddler Products | 3 Divisions: Meal, Bath and Nursery | Seller Financing | Semi-Absentee | 24,000+ Positive Reviews",
+      "bbs": "Amazon FBA eCom Brand | Baby & Toddler CPG | Meal, Bath & Nursery",
+      "subtitle": "Seller Financing | Semi-Absentee | 24,000+ Positive Reviews",
+      "websiteCharacterCount": 152,
+      "bbsCharacterCount": 65,
+      "subtitleCharacterCount": 59
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 11th",
+      "Website Title:",
+      "Amazon FBA eCommerce Brand | Baby & Toddler Products | 3 Divisions: Meal, Bath and Nursery | Seller Financing | Semi-Absentee | 24,000+ Positive Reviews",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Amazon FBA eCom Brand | Baby & Toddler CPG | Meal, Bath & Nursery",
+      "BBS Subtitle:",
+      "Seller Financing | Semi-Absentee | 24,000+ Positive Reviews",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 11th\nWebsite Title:\nAmazon FBA eCommerce Brand | Baby & Toddler Products | 3 Divisions: Meal, Bath and Nursery | Seller Financing | Semi-Absentee | 24,000+ Positive Reviews\nBBS & All Other Sites Title (<70 characters):\nAmazon FBA eCom Brand | Baby & Toddler CPG | Meal, Bath & Nursery\nBBS Subtitle:\nSeller Financing | Semi-Absentee | 24,000+ Positive Reviews\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "152 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-012",
+    "exampleNumber": 12,
+    "emailSubject": "Leash Boss OM Final",
+    "sourceFile": "12_Leash_Boss_OM_Final.docx",
+    "sourceSha256": "4c31248900bb131a722873346fda1c5b4dbc8b129a2f289c4288bf2e6f2ff66a",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 10th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Pet Accessories eCommerce Brand | Amazon & Chewy Channels | 6 Design Patents | 12-Year Brand | 67,000+ Reviews | 262 Active SKUs",
+      "bbs": "Pet Accessories eCom Brand | Amazon & Chewy | 6 Design Patents",
+      "subtitle": "12-Year Brand | 67,000+ Reviews | 262 Active SKUs",
+      "websiteCharacterCount": 128,
+      "bbsCharacterCount": 62,
+      "subtitleCharacterCount": 49
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 10th",
+      "Website Title:",
+      "Pet Accessories eCommerce Brand | Amazon & Chewy Channels | 6 Design Patents | 12-Year Brand | 67,000+ Reviews | 262 Active SKUs",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Pet Accessories eCom Brand | Amazon & Chewy | 6 Design Patents",
+      "BBS Subtitle:",
+      "12-Year Brand | 67,000+ Reviews | 262 Active SKUs",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 10th\nWebsite Title:\nPet Accessories eCommerce Brand | Amazon & Chewy Channels | 6 Design Patents | 12-Year Brand | 67,000+ Reviews | 262 Active SKUs\nBBS & All Other Sites Title (<70 characters):\nPet Accessories eCom Brand | Amazon & Chewy | 6 Design Patents\nBBS Subtitle:\n12-Year Brand | 67,000+ Reviews | 262 Active SKUs\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-013",
+    "exampleNumber": 13,
+    "emailSubject": "Reluanch Rapid Radios",
+    "sourceFile": "13_Reluanch_Rapid_Radios.docx",
+    "sourceSha256": "de099cef93818ccdd3775b5d77efe93639e3325ab4b5fbe0ac138587d19023a8",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (Auto Renew Once then cancel – Email me)",
+      "renewalInstructionRaw": "(Auto Renew Once then cancel – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Nov 11 | AM - Nov 17 | AM - Dec 1",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Nationwide Wireless Telecom Platform | 29,000+ Recurring Subscribers | New Satellite & Kids Devices in Q1 | Retail Relationships Expanding | Patent Pending",
+      "bbs": "National Wireless Telecom Platform | 29K+ Subscribers | Retail Growth",
+      "subtitle": "New Satellite & Kids Devices in Q1 | Retail Relationships Expanding",
+      "websiteCharacterCount": 155,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 67
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Telecom Provider is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (Auto Renew Once then cancel – Email me)",
+      "Email Blast:   PM - Nov 11 | AM - Nov 17 | AM - Dec 1",
+      "Website Title:",
+      "Nationwide Wireless Telecom Platform | 29,000+ Recurring Subscribers | New Satellite & Kids Devices in Q1 | Retail Relationships Expanding | Patent Pending",
+      "BBS & All Other Sites Title (<70 characters):",
+      "National Wireless Telecom Platform | 29K+ Subscribers | Retail Growth",
+      "BBS Subtitle:",
+      "New Satellite & Kids Devices in Q1 | Retail Relationships Expanding",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Telecom Provider is Represented by:",
+      "WebsiteClosers.com",
+      "Technology Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (Auto Renew Once then cancel – Email me)\nEmail Blast:   PM - Nov 11 | AM - Nov 17 | AM - Dec 1\nWebsite Title:\nNationwide Wireless Telecom Platform | 29,000+ Recurring Subscribers | New Satellite & Kids Devices in Q1 | Retail Relationships Expanding | Patent Pending\nBBS & All Other Sites Title (<70 characters):\nNational Wireless Telecom Platform | 29K+ Subscribers | Retail Growth\nBBS Subtitle:\nNew Satellite & Kids Devices in Q1 | Retail Relationships Expanding\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Telecom Provider is Represented by:\nWebsiteClosers.com\nTechnology Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "155 characters; maximum 140"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-014",
+    "exampleNumber": 14,
+    "emailSubject": "DDS Marketing OM Final",
+    "sourceFile": "14_DDS_Marketing_OM_Final.docx",
+    "sourceSha256": "9a150be2b760961ebe8a863f6e76882da2f043e3b89175f368362c34562286c2",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (Auto Renew 1 Time Only (twice total) – Email me)",
+      "renewalInstructionRaw": "(Auto Renew 1 Time Only (twice total) – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "PM - Nov 18th | AM - Dec 7th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "AI-Powered Fractional CMO & Marketing Agency for Dental Practices | 2 Brands | 98% ARR | 400+ Locations | 18-Mo. Average Client Tenure | Proprietary Tech Stack",
+      "bbs": "AI-Powered Fractional CMO & Marketing Agency for Dental Practices",
+      "subtitle": "400+ Locations | 98% ARR | Proprietary Tech Stack",
+      "websiteCharacterCount": 159,
+      "bbsCharacterCount": 65,
+      "subtitleCharacterCount": 49
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This AI Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "AI Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (Auto Renew 1 Time Only (twice total) – Email me)",
+      "Email Blast:   PM - Nov 18th | AM - Dec 7th",
+      "Website Title:",
+      "AI-Powered Fractional CMO & Marketing Agency for Dental Practices | 2 Brands | 98% ARR | 400+ Locations | 18-Mo. Average Client Tenure | Proprietary Tech Stack",
+      "BBS & All Other Sites Title (<70 characters):",
+      "AI-Powered Fractional CMO & Marketing Agency for Dental Practices",
+      "BBS Subtitle:",
+      "400+ Locations | 98% ARR | Proprietary Tech Stack",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This AI Company is Represented by:",
+      "WebsiteClosers.com",
+      "AI Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (Auto Renew 1 Time Only (twice total) – Email me)\nEmail Blast:   PM - Nov 18th | AM - Dec 7th\nWebsite Title:\nAI-Powered Fractional CMO & Marketing Agency for Dental Practices | 2 Brands | 98% ARR | 400+ Locations | 18-Mo. Average Client Tenure | Proprietary Tech Stack\nBBS & All Other Sites Title (<70 characters):\nAI-Powered Fractional CMO & Marketing Agency for Dental Practices\nBBS Subtitle:\n400+ Locations | 98% ARR | Proprietary Tech Stack\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis AI Company is Represented by:\nWebsiteClosers.com\nAI Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "159 characters; maximum 140"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-015",
+    "exampleNumber": 15,
+    "emailSubject": "DearPersonCo Relaunch Final",
+    "sourceFile": "15_DearPersonCo_Relaunch_Final.docx",
+    "sourceSha256": "e245ce669eb8a04b7a30ba1b2e122be07c237a5d6e63042abdd2b4f8f327b6c5",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 9th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified DTC Apparel & Accessories eCommerce Brand | 32% YOY Growth | 30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales",
+      "bbs": "SBA Pre-Qual DTC Apparel & Accessories eCom Brand | 32% YOY Growth",
+      "subtitle": "30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales",
+      "websiteCharacterCount": 144,
+      "bbsCharacterCount": 66,
+      "subtitleCharacterCount": 65
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 9th",
+      "Website Title:",
+      "SBA Pre-Qualified DTC Apparel & Accessories eCommerce Brand | 32% YOY Growth | 30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual DTC Apparel & Accessories eCom Brand | 32% YOY Growth",
+      "BBS Subtitle:",
+      "30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 9th\nWebsite Title:\nSBA Pre-Qualified DTC Apparel & Accessories eCommerce Brand | 32% YOY Growth | 30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual DTC Apparel & Accessories eCom Brand | 32% YOY Growth\nBBS Subtitle:\n30% Repeat Order Rate | 600K+ Monthly Visits | 100% Website Sales\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "144 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-016",
+    "exampleNumber": 16,
+    "emailSubject": "Be Better Greens OM Final",
+    "sourceFile": "16_Be_Better_Greens_OM_Final.docx",
+    "sourceSha256": "b68a3fd06af58875dd3e6cf0d8cc11543a7e52bcea18e4e27dc3bcfda228c3ed",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 8th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Supergreen Powder + Portable Blenders Ecom Brand | Seller Financing | 51% Profit Growth | 750K+ Instagram Followers",
+      "bbs": "Supergreen Powder + Portable Blenders Ecom Brand | Seller Financing",
+      "subtitle": "51% Profit Growth | 750K+ Instagram Followers",
+      "websiteCharacterCount": 115,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 45
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 8th",
+      "Website Title:",
+      "Supergreen Powder + Portable Blenders Ecom Brand | Seller Financing | 51% Profit Growth | 750K+ Instagram Followers",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Supergreen Powder + Portable Blenders Ecom Brand | Seller Financing",
+      "BBS Subtitle:",
+      "51% Profit Growth | 750K+ Instagram Followers",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 8th\nWebsite Title:\nSupergreen Powder + Portable Blenders Ecom Brand | Seller Financing | 51% Profit Growth | 750K+ Instagram Followers\nBBS & All Other Sites Title (<70 characters):\nSupergreen Powder + Portable Blenders Ecom Brand | Seller Financing\nBBS Subtitle:\n51% Profit Growth | 750K+ Instagram Followers\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-017",
+    "exampleNumber": 17,
+    "emailSubject": "Lusso Gear OM Final",
+    "sourceFile": "17_Lusso_Gear_OM_Final.docx",
+    "sourceSha256": "588d93e449f683e2ad18b2c1c3a23128d1f9a0ba6239d1046733986a2a17900f",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 4th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "CGP eCommerce Brand for Children Travel Products | 10-Year Brand | 2 Utility Patents | 97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins",
+      "bbs": "CGP eCom Brand | Children Travel Products | 10-Year Brand | 2 Patents",
+      "subtitle": "97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins",
+      "websiteCharacterCount": 149,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 62
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 4th",
+      "Website Title:",
+      "CGP eCommerce Brand for Children Travel Products | 10-Year Brand | 2 Utility Patents | 97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins",
+      "BBS & All Other Sites Title (<70 characters):",
+      "CGP eCom Brand | Children Travel Products | 10-Year Brand | 2 Patents",
+      "BBS Subtitle:",
+      "97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 4th\nWebsite Title:\nCGP eCommerce Brand for Children Travel Products | 10-Year Brand | 2 Utility Patents | 97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins\nBBS & All Other Sites Title (<70 characters):\nCGP eCom Brand | Children Travel Products | 10-Year Brand | 2 Patents\nBBS Subtitle:\n97 Active SKUs | 85,000+ Reviews on Amazon | 78% Gross Margins\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "149 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-018",
+    "exampleNumber": 18,
+    "emailSubject": "Senken Knives Relaunch Final",
+    "sourceFile": "18_Senken_Knives_Relaunch_Final.docx",
+    "sourceSha256": "c9760d37ce4b7cc314a4a5f57aaf567c13a4d56070a1686cfa1de75d95a03d76",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Dec 2nd",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 4.14 ROAS | 100,000 Email Subs | 17% Repeat Order Rate | $279 AOV",
+      "bbs": "SBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 17% Repeats",
+      "subtitle": "4.14 ROAS | 100,000 Email Subs | $279 AOV",
+      "websiteCharacterCount": 124,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 41
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Dec 2nd",
+      "Website Title:",
+      "SBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 4.14 ROAS | 100,000 Email Subs | 17% Repeat Order Rate | $279 AOV",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 17% Repeats",
+      "BBS Subtitle:",
+      "4.14 ROAS | 100,000 Email Subs | $279 AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (No Auto Renew on Diamond – Email me)\nEmail Blast:   Dec 2nd\nWebsite Title:\nSBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 4.14 ROAS | 100,000 Email Subs | 17% Repeat Order Rate | $279 AOV\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified Japanese Chef Knives | eCommerce Brand | 17% Repeats\nBBS Subtitle:\n4.14 ROAS | 100,000 Email Subs | $279 AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-019",
+    "exampleNumber": 19,
+    "emailSubject": "Quick fix",
+    "sourceFile": "19_Quick_fix.docx",
+    "sourceSha256": "ec6c7cdbdfbd42b9fa132ffde350974f432ebe05f3c6141f5a15bcffeb1699bc",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 10 and 23",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": "Open",
+      "isOpenPrice": true,
+      "amount": null
+    },
+    "titles": {
+      "website": "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "bbs": "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "subtitle": "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "websiteCharacterCount": 149,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 62
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Lower Middle Market CPG Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 10 and 23",
+      "Asking Price: Open",
+      "Website Title:",
+      "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "BBS Subtitle:",
+      "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Lower Middle Market CPG Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 10 and 23\nAsking Price: Open\nWebsite Title:\nConsumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews\nBBS & All Other Sites Title (<70 characters):\nConsumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR\nBBS Subtitle:\n71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Lower Middle Market CPG Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "149 characters; maximum 140"
+      },
+      {
+        "code": "DUPLICATE_SOURCE_CONTENT",
+        "severity": "info",
+        "detail": "Same content as DH-LIST-020, DH-LIST-023"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-020",
+    "exampleNumber": 20,
+    "emailSubject": "Please fix",
+    "sourceFile": "20_Please_fix.docx",
+    "sourceSha256": "ec6c7cdbdfbd42b9fa132ffde350974f432ebe05f3c6141f5a15bcffeb1699bc",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 10 and 23",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": "Open",
+      "isOpenPrice": true,
+      "amount": null
+    },
+    "titles": {
+      "website": "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "bbs": "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "subtitle": "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "websiteCharacterCount": 149,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 62
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Lower Middle Market CPG Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 10 and 23",
+      "Asking Price: Open",
+      "Website Title:",
+      "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "BBS Subtitle:",
+      "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Lower Middle Market CPG Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 10 and 23\nAsking Price: Open\nWebsite Title:\nConsumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews\nBBS & All Other Sites Title (<70 characters):\nConsumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR\nBBS Subtitle:\n71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Lower Middle Market CPG Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "149 characters; maximum 140"
+      },
+      {
+        "code": "DUPLICATE_SOURCE_CONTENT",
+        "severity": "info",
+        "detail": "Same content as DH-LIST-019, DH-LIST-023"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-021",
+    "exampleNumber": 21,
+    "emailSubject": "Maximus Internet Marketing Relaunch Final",
+    "sourceFile": "21_Maximus_Internet_Marketing_Relaunch_Final.docx",
+    "sourceSha256": "dd8511fdc8c9d85f0d48eeba510003d4bd0fa909e84e5c5ca305fa356d0aa762",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 30th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Digital Marketing Agency | 13-Year Agency | 99% Annual Recurring Revenue | Semi-Absentee & Full Staff in Place",
+      "bbs": "SBA Pre-Qual Digital Marketing Agency | 13-Year Agency | 99% ARR",
+      "subtitle": "Semi-Absentee & Full Staff in Place",
+      "websiteCharacterCount": 128,
+      "bbsCharacterCount": 64,
+      "subtitleCharacterCount": 35
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Agency Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 30th",
+      "Website Title:",
+      "SBA Pre-Qualified Digital Marketing Agency | 13-Year Agency | 99% Annual Recurring Revenue | Semi-Absentee & Full Staff in Place",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Digital Marketing Agency | 13-Year Agency | 99% ARR",
+      "BBS Subtitle:",
+      "Semi-Absentee & Full Staff in Place",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Agency Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 30th\nWebsite Title:\nSBA Pre-Qualified Digital Marketing Agency | 13-Year Agency | 99% Annual Recurring Revenue | Semi-Absentee & Full Staff in Place\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Digital Marketing Agency | 13-Year Agency | 99% ARR\nBBS Subtitle:\nSemi-Absentee & Full Staff in Place\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Agency is Represented by:\nWebsiteClosers.com\nAgency Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-022",
+    "exampleNumber": 22,
+    "emailSubject": "SlabDADDY Relaunch Final",
+    "sourceFile": "22_SlabDADDY_Relaunch_Final.docx",
+    "sourceSha256": "c242ecc870d2ea1738247492e2e52c78a289cbeb4137547a2f9e211adcedc864",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 24th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "eCommerce Brand in the Pokemon Collectibles Vertical | 40% Recurring Revenue | Significant Seller Financing | 11,600+ TikTok Followers | $100 AOV",
+      "bbs": "Pokemon Collectibles eCom Brand | 40% Repeat Buyers | Seller Financed",
+      "subtitle": "11,600+ TikTok Followers | $100 AOV",
+      "websiteCharacterCount": 145,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 35
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 24th",
+      "Website Title:",
+      "eCommerce Brand in the Pokemon Collectibles Vertical | 40% Recurring Revenue | Significant Seller Financing | 11,600+ TikTok Followers | $100 AOV",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Pokemon Collectibles eCom Brand | 40% Repeat Buyers | Seller Financed",
+      "BBS Subtitle:",
+      "11,600+ TikTok Followers | $100 AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 24th\nWebsite Title:\neCommerce Brand in the Pokemon Collectibles Vertical | 40% Recurring Revenue | Significant Seller Financing | 11,600+ TikTok Followers | $100 AOV\nBBS & All Other Sites Title (<70 characters):\nPokemon Collectibles eCom Brand | 40% Repeat Buyers | Seller Financed\nBBS Subtitle:\n11,600+ TikTok Followers | $100 AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "145 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-023",
+    "exampleNumber": 23,
+    "emailSubject": "New Listing | K2 Health",
+    "sourceFile": "23_New_Listing__K2_Health.docx",
+    "sourceSha256": "fc199cf37b1852523bcf37d3ce9a3dab9517f0608228e8a9b2a821e7358978f7",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 10 and 23",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": "Open",
+      "isOpenPrice": true,
+      "amount": null
+    },
+    "titles": {
+      "website": "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "bbs": "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "subtitle": "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "websiteCharacterCount": 149,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 62
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Lower Middle Market CPG Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 10 and 23",
+      "Asking Price: Open",
+      "Website Title:",
+      "Consumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Consumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR",
+      "BBS Subtitle:",
+      "71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Lower Middle Market CPG Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 10 and 23\nAsking Price: Open\nWebsite Title:\nConsumable Medical Products Business | 2 Brands | $23M Adj EBITDA | Multi-Channel | 52% 4-Year CAGR | 71,000+ Subscriptions | 48% ARR | 140K+ Reviews\nBBS & All Other Sites Title (<70 characters):\nConsumables Medical Products Co. | 2 Brands, Multi-Channel | 48% ARR\nBBS Subtitle:\n71,000+ Product Subscriptions | 52% 4-YEAR CAGR | 140K=Reviews\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Lower Middle Market CPG Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "149 characters; maximum 140"
+      },
+      {
+        "code": "DUPLICATE_SOURCE_CONTENT",
+        "severity": "info",
+        "detail": "Same content as DH-LIST-019, DH-LIST-020"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-024",
+    "exampleNumber": 24,
+    "emailSubject": "Code Leap OM Final",
+    "sourceFile": "24_Code_Leap_OM_Final.docx",
+    "sourceSha256": "01f923759a17ff5567d92ea25590b402e8f120a8c2c1bd3df3f761dab715fcbb",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 18th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "AI Enabled Software Development Agency | 36 Active Clients | $400K ARR | 7-Year Business | Seller Financing Available",
+      "bbs": "AI Enabled Software Development Agency | 36 Active Clients | $400K ARR",
+      "subtitle": "7-Year Business | Seller Financing Available",
+      "websiteCharacterCount": 117,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 44
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This AI Software Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "AI Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 18th",
+      "Website Title:",
+      "AI Enabled Software Development Agency | 36 Active Clients | $400K ARR | 7-Year Business | Seller Financing Available",
+      "BBS & All Other Sites Title (<70 characters):",
+      "AI Enabled Software Development Agency | 36 Active Clients | $400K ARR",
+      "BBS Subtitle:",
+      "7-Year Business | Seller Financing Available",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This AI Software Company is Represented by:",
+      "WebsiteClosers.com",
+      "AI Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 18th\nWebsite Title:\nAI Enabled Software Development Agency | 36 Active Clients | $400K ARR | 7-Year Business | Seller Financing Available\nBBS & All Other Sites Title (<70 characters):\nAI Enabled Software Development Agency | 36 Active Clients | $400K ARR\nBBS Subtitle:\n7-Year Business | Seller Financing Available\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis AI Software Company is Represented by:\nWebsiteClosers.com\nAI Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-025",
+    "exampleNumber": 25,
+    "emailSubject": "Wingnut Social OM Final",
+    "sourceFile": "25_Wingnut_Social_OM_Final.docx",
+    "sourceSha256": "a1f6c8530070861f13afbf18c862ae16c311918b77da8b942eb885e75a18a5e5",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 20th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Digital Marketing Agency for Interior Designers | 14 Clients | $37K+ MRR | 8-Year Agency | Minimal Ad Spend",
+      "bbs": "SBA Pre-Qual Marketing Agency for Interior Designers | 14 Clients",
+      "subtitle": "$37K+ MRR | 8-Year Agency | Minimal Ad Spend",
+      "websiteCharacterCount": 125,
+      "bbsCharacterCount": 65,
+      "subtitleCharacterCount": 44
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Digital Marketing Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Agency Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 20th",
+      "Website Title:",
+      "SBA Pre-Qualified Digital Marketing Agency for Interior Designers | 14 Clients | $37K+ MRR | 8-Year Agency | Minimal Ad Spend",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Marketing Agency for Interior Designers | 14 Clients",
+      "BBS Subtitle:",
+      "$37K+ MRR | 8-Year Agency | Minimal Ad Spend",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Digital Marketing Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Agency Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 20th\nWebsite Title:\nSBA Pre-Qualified Digital Marketing Agency for Interior Designers | 14 Clients | $37K+ MRR | 8-Year Agency | Minimal Ad Spend\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Marketing Agency for Interior Designers | 14 Clients\nBBS Subtitle:\n$37K+ MRR | 8-Year Agency | Minimal Ad Spend\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Digital Marketing Agency is Represented by:\nWebsiteClosers.com\nAgency Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-026",
+    "exampleNumber": 26,
+    "emailSubject": "5-Star Registration OM Relaunch Final",
+    "sourceFile": "26_5-Star_Registration_OM_Relaunch_Final.docx",
+    "sourceSha256": "66a0d0f045ecc4f74bfb0a3dc7fd1bb6ee3dcecf8669a53355abc654eeb28b7b",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "November 19th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Online Vehicle Registration & Compliance Business | 56% Repeat Order Rate | Seller Financing | $1,049 AOV | 100,000+ Instagram Followers",
+      "bbs": "Online Vehicle Registration & Compliance- 56% Repeats- Seller Financed",
+      "subtitle": "$1,049 AOV | 100,000+ Instagram Followers",
+      "websiteCharacterCount": 136,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 41
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Online Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   November 19th",
+      "Website Title:",
+      "Online Vehicle Registration & Compliance Business | 56% Repeat Order Rate | Seller Financing | $1,049 AOV | 100,000+ Instagram Followers",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Online Vehicle Registration & Compliance- 56% Repeats- Seller Financed",
+      "BBS Subtitle:",
+      "$1,049 AOV | 100,000+ Instagram Followers",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Online Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   November 19th\nWebsite Title:\nOnline Vehicle Registration & Compliance Business | 56% Repeat Order Rate | Seller Financing | $1,049 AOV | 100,000+ Instagram Followers\nBBS & All Other Sites Title (<70 characters):\nOnline Vehicle Registration & Compliance- 56% Repeats- Seller Financed\nBBS Subtitle:\n$1,049 AOV | 100,000+ Instagram Followers\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Online Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-027",
+    "exampleNumber": 27,
+    "emailSubject": "Primal Edge OM Final",
+    "sourceFile": "27_Primal_Edge_OM_Final.docx",
+    "sourceSha256": "6aa184366cad716ec72f81c762723e25c404586eb0822f0d277fc5b2116ef9b8",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 17th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Men's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate | 3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits",
+      "bbs": "Men's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate",
+      "subtitle": "3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits",
+      "websiteCharacterCount": 132,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 60
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 17th",
+      "Website Title:",
+      "Men's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate | 3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Men's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate",
+      "BBS Subtitle:",
+      "3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 17th\nWebsite Title:\nMen's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate | 3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits\nBBS & All Other Sites Title (<70 characters):\nMen's Nutritional Supplements eCommerce Brand | 87% Repeat Order Rate\nBBS Subtitle:\n3,800+ Active Subscribers | $65 AOV | 38,000+ Monthly Visits\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-028",
+    "exampleNumber": 28,
+    "emailSubject": "Art by Maudsch Relaunch Final",
+    "sourceFile": "28_Art_by_Maudsch_Relaunch_Final.docx",
+    "sourceSha256": "e7889cac85b8b4e03de3a8490d90e19f7903e9dfa3410aa5aa83dad87e8a76d7",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Diamond",
+      "tierInstructionRaw": "Diamond (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 16th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Premium Handmade Art eCommerce Brand | Stable Profit for 3+ Years | 25% Repeat Order Rate | 450,000+ Monthly Visits | Made to Order - No Inventory",
+      "bbs": "Premium Handmade Art eCom Brand | 3 Years Stable Profit | 25% Repeats",
+      "subtitle": "450,000+ Monthly Visits | Made to Order - No Inventory | $1,500 AOV",
+      "websiteCharacterCount": 146,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 67
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Diamond (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 16th",
+      "Website Title:",
+      "Premium Handmade Art eCommerce Brand | Stable Profit for 3+ Years | 25% Repeat Order Rate | 450,000+ Monthly Visits | Made to Order - No Inventory",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Premium Handmade Art eCom Brand | 3 Years Stable Profit | 25% Repeats",
+      "BBS Subtitle:",
+      "450,000+ Monthly Visits | Made to Order - No Inventory | $1,500 AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Diamond (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 16th\nWebsite Title:\nPremium Handmade Art eCommerce Brand | Stable Profit for 3+ Years | 25% Repeat Order Rate | 450,000+ Monthly Visits | Made to Order - No Inventory\nBBS & All Other Sites Title (<70 characters):\nPremium Handmade Art eCom Brand | 3 Years Stable Profit | 25% Repeats\nBBS Subtitle:\n450,000+ Monthly Visits | Made to Order - No Inventory | $1,500 AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "146 characters; maximum 140"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-029",
+    "exampleNumber": 29,
+    "emailSubject": "Blacksaw OM Final",
+    "sourceFile": "29_Blacksaw_OM_Final.docx",
+    "sourceSha256": "27355e5efd763502c9702682c278018eb06c2d1ceb8c899bccfec8f6ce38ef0a",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 13th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Eco-Luxury Premium Textile Products | DTC eCommerce & Wholesale | 92% Repeat Customers | 250 Wholesale Partners | $805 AOV",
+      "bbs": "Luxury Textile Home Products Brand | Wholesale & eCom | 92% Repeats",
+      "subtitle": "250 Wholesales Partners | DTC Website Sales | $805 AOV",
+      "websiteCharacterCount": 122,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 54
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 13th",
+      "Website Title:",
+      "Eco-Luxury Premium Textile Products | DTC eCommerce & Wholesale | 92% Repeat Customers | 250 Wholesale Partners | $805 AOV",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Luxury Textile Home Products Brand | Wholesale & eCom | 92% Repeats",
+      "BBS Subtitle:",
+      "250 Wholesales Partners | DTC Website Sales | $805 AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 13th\nWebsite Title:\nEco-Luxury Premium Textile Products | DTC eCommerce & Wholesale | 92% Repeat Customers | 250 Wholesale Partners | $805 AOV\nBBS & All Other Sites Title (<70 characters):\nLuxury Textile Home Products Brand | Wholesale & eCom | 92% Repeats\nBBS Subtitle:\n250 Wholesales Partners | DTC Website Sales | $805 AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-030",
+    "exampleNumber": 30,
+    "emailSubject": "Ask Ariel OM Final",
+    "sourceFile": "30_Ask_Ariel_OM_Final.docx",
+    "sourceSha256": "f8ade3164a488116abd72b5718c30f668b095617ee2bc3e04e3ef7df3148fa5f",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 11th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand | 55% Repeat Order Rate | 56% GM | 40K Social Media Followers",
+      "bbs": "SBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand",
+      "subtitle": "55% Repeat Order Rate | 56% GM | 40K Social Media Followers",
+      "websiteCharacterCount": 126,
+      "bbsCharacterCount": 64,
+      "subtitleCharacterCount": 59
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Pet Supplements Brand is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 11th",
+      "Website Title:",
+      "SBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand | 55% Repeat Order Rate | 56% GM | 40K Social Media Followers",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand",
+      "BBS Subtitle:",
+      "55% Repeat Order Rate | 56% GM | 40K Social Media Followers",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Pet Supplements Brand is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 11th\nWebsite Title:\nSBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand | 55% Repeat Order Rate | 56% GM | 40K Social Media Followers\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified Pet Supplement eCommerce Brand | 21-Year Brand\nBBS Subtitle:\n55% Repeat Order Rate | 56% GM | 40K Social Media Followers\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Pet Supplements Brand is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-031",
+    "exampleNumber": 31,
+    "emailSubject": "Trends Goods Relaunch Final",
+    "sourceFile": "31_Trends_Goods_Relaunch_Final.docx",
+    "sourceSha256": "068324e0d9bbf40ef3dce716f3a5f267386cec6d041153067f8a31aaba26d031",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 5th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "eCommerce Brand on Amazon & Walmart | Zero Ad Spend | Consumer Electronics & Home Goods | 7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process",
+      "bbs": "eCom Brand on Amazon & Walmart- No Ad Spend | Electronics & Home Goods",
+      "subtitle": "7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process",
+      "websiteCharacterCount": 156,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 66
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 5th",
+      "Website Title:",
+      "eCommerce Brand on Amazon & Walmart | Zero Ad Spend | Consumer Electronics & Home Goods | 7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process",
+      "BBS & All Other Sites Title (<70 characters):",
+      "eCom Brand on Amazon & Walmart- No Ad Spend | Electronics & Home Goods",
+      "BBS Subtitle:",
+      "7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 5th\nWebsite Title:\neCommerce Brand on Amazon & Walmart | Zero Ad Spend | Consumer Electronics & Home Goods | 7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process\nBBS & All Other Sites Title (<70 characters):\neCom Brand on Amazon & Walmart- No Ad Spend | Electronics & Home Goods\nBBS Subtitle:\n7-Year Business | 200 Active SKUs | $125 AOV | Proprietary Process\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "156 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-032",
+    "exampleNumber": 32,
+    "emailSubject": "Elevate Shoes OM Final",
+    "sourceFile": "32_Elevate_Shoes_OM_Final.docx",
+    "sourceSha256": "78a1b84c3d8da4bb2d1ee762920857ce2e17baeb230435cf5ded735ca45a3f80",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 4th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "DTC Height-Increasing Footwear eCommerce Brand | Seller Financing | 18% Repeat Orders | 112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs",
+      "bbs": "Height-Increasing Footwear eCom Brand | Seller Financing | 18% Repeats",
+      "subtitle": "112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs",
+      "websiteCharacterCount": 155,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 67
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 4th",
+      "Website Title:",
+      "DTC Height-Increasing Footwear eCommerce Brand | Seller Financing | 18% Repeat Orders | 112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Height-Increasing Footwear eCom Brand | Seller Financing | 18% Repeats",
+      "BBS Subtitle:",
+      "112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 4th\nWebsite Title:\nDTC Height-Increasing Footwear eCommerce Brand | Seller Financing | 18% Repeat Orders | 112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs\nBBS & All Other Sites Title (<70 characters):\nHeight-Increasing Footwear eCom Brand | Seller Financing | 18% Repeats\nBBS Subtitle:\n112,000+ Monthly Uniques | 150-200 Daily Shipments | 50 Active SKUs\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "155 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-033",
+    "exampleNumber": 33,
+    "emailSubject": "VitalGlow OM Final",
+    "sourceFile": "33_VitalGlow_OM_Final.docx",
+    "sourceSha256": "a7cae5bfa984dad8881048ab11fd193b94a9e71e87727cccd4be007d4b5f7afd",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Nov 3rd",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Nutritional Supplements eCommerce Brand | Collagen & Wellness | 86% Subscriptions | 70% Returning Customers | 40 UGC Creators | $62 AOV",
+      "bbs": "Nutritional Supplements eCom Brand | Collagen & Wellness | 86% Subs",
+      "subtitle": "70% Returning Customers | 40 UGC Creators | $62 AOV",
+      "websiteCharacterCount": 135,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 51
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Nov 3rd",
+      "Website Title:",
+      "Nutritional Supplements eCommerce Brand | Collagen & Wellness | 86% Subscriptions | 70% Returning Customers | 40 UGC Creators | $62 AOV",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Nutritional Supplements eCom Brand | Collagen & Wellness | 86% Subs",
+      "BBS Subtitle:",
+      "70% Returning Customers | 40 UGC Creators | $62 AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Nov 3rd\nWebsite Title:\nNutritional Supplements eCommerce Brand | Collagen & Wellness | 86% Subscriptions | 70% Returning Customers | 40 UGC Creators | $62 AOV\nBBS & All Other Sites Title (<70 characters):\nNutritional Supplements eCom Brand | Collagen & Wellness | 86% Subs\nBBS Subtitle:\n70% Returning Customers | 40 UGC Creators | $62 AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-034",
+    "exampleNumber": 34,
+    "emailSubject": "Stilch OM Final",
+    "sourceFile": "34_Stilch_OM_Final.docx",
+    "sourceSha256": "ecea96311cdc90e090ac01f2aa0609fd9d1aac44c468d6004853d3df70524119",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 30th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Proprietary Sports Intelligence Engine | Data Subscriptions for Sports Fans | 36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data",
+      "bbs": "Sports Intelligence Engine | Data Subscriptions for Sports Fans",
+      "subtitle": "36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data",
+      "websiteCharacterCount": 147,
+      "bbsCharacterCount": 63,
+      "subtitleCharacterCount": 69
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 30th",
+      "Website Title:",
+      "Proprietary Sports Intelligence Engine | Data Subscriptions for Sports Fans | 36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Sports Intelligence Engine | Data Subscriptions for Sports Fans",
+      "BBS Subtitle:",
+      "36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 30th\nWebsite Title:\nProprietary Sports Intelligence Engine | Data Subscriptions for Sports Fans | 36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data\nBBS & All Other Sites Title (<70 characters):\nSports Intelligence Engine | Data Subscriptions for Sports Fans\nBBS Subtitle:\n36% YOY ARR Growth | Proprietary Tech Stack | 25 Years of Sports Data\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "147 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-035",
+    "exampleNumber": 35,
+    "emailSubject": "Skid Tracks Depot OM Final",
+    "sourceFile": "35_Skid_Tracks_Depot_OM_Final.docx",
+    "sourceSha256": "1a680841ee513b12e0a5cf5d12a5becc1135996722bddae183aa3d4aa7f5e6b9",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "__________________",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Replacement Wear Parts for Commercial, Construction & Ag Equipment | DTC eCommerce | 486% YOY Growth | 20% Net Margin | $1,300+ AOV",
+      "bbs": "Replacement Wear Parts for Construction & Ag Equip | DTC eCom",
+      "subtitle": "486% YOY Growth | 20% Net Margin | $1,300+ AOV",
+      "websiteCharacterCount": 131,
+      "bbsCharacterCount": 61,
+      "subtitleCharacterCount": 46
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   __________________",
+      "Website Title:",
+      "Replacement Wear Parts for Commercial, Construction & Ag Equipment | DTC eCommerce | 486% YOY Growth | 20% Net Margin | $1,300+ AOV",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Replacement Wear Parts for Construction & Ag Equip | DTC eCom",
+      "BBS Subtitle:",
+      "486% YOY Growth | 20% Net Margin | $1,300+ AOV",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   __________________\nWebsite Title:\nReplacement Wear Parts for Commercial, Construction & Ag Equipment | DTC eCommerce | 486% YOY Growth | 20% Net Margin | $1,300+ AOV\nBBS & All Other Sites Title (<70 characters):\nReplacement Wear Parts for Construction & Ag Equip | DTC eCom\nBBS Subtitle:\n486% YOY Growth | 20% Net Margin | $1,300+ AOV\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "BLAST_DATE_NOT_PROVIDED",
+        "severity": "warning",
+        "detail": "Blast date is blank in the source"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-036",
+    "exampleNumber": 36,
+    "emailSubject": "Skinny Up! Relaunch Final",
+    "sourceFile": "36_Skinny_Up_Relaunch_Final.docx",
+    "sourceSha256": "c8d622ee7db503fe51969cfda9cc5ec723dcabe0a3171363642b459472f03f26",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 23rd",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Natural Weight Loss & Detox eCommerce Brand | 16-Year Brand | $192 Retail & $400 Wholesale AOV | 64% Repeat Order Rate | 2 Proprietary Brands",
+      "bbs": "Natural Weight Loss & Detox eCommerce Brand | 64% Repeat Order Rate",
+      "subtitle": "$192 Retail & $400 Wholesale AOV | 2 Proprietary Brands",
+      "websiteCharacterCount": 141,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 55
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 23rd",
+      "Website Title:",
+      "Natural Weight Loss & Detox eCommerce Brand | 16-Year Brand | $192 Retail & $400 Wholesale AOV | 64% Repeat Order Rate | 2 Proprietary Brands",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Natural Weight Loss & Detox eCommerce Brand | 64% Repeat Order Rate",
+      "BBS Subtitle:",
+      "$192 Retail & $400 Wholesale AOV | 2 Proprietary Brands",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 23rd\nWebsite Title:\nNatural Weight Loss & Detox eCommerce Brand | 16-Year Brand | $192 Retail & $400 Wholesale AOV | 64% Repeat Order Rate | 2 Proprietary Brands\nBBS & All Other Sites Title (<70 characters):\nNatural Weight Loss & Detox eCommerce Brand | 64% Repeat Order Rate\nBBS Subtitle:\n$192 Retail & $400 Wholesale AOV | 2 Proprietary Brands\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "141 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-037",
+    "exampleNumber": 37,
+    "emailSubject": "Newtown Video Distributors OM Final",
+    "sourceFile": "37_Newtown_Video_Distributors_OM_Final.docx",
+    "sourceSha256": "90b1fa51615e3435f8838f210c0d41b6e48e721f8ba9bd28e88e9176e21fc785",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "October 22nd",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles | 29 Years of Sales History | Still Growing YOY | $25 AOV | 14 Amazon Marketplaces",
+      "bbs": "SBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles",
+      "subtitle": "29 Years of Sales | Growing YOY | $25 AOV | 14 Amazon Marketplaces",
+      "websiteCharacterCount": 152,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 66
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   October 22nd",
+      "Website Title:",
+      "SBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles | 29 Years of Sales History | Still Growing YOY | $25 AOV | 14 Amazon Marketplaces",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles",
+      "BBS Subtitle:",
+      "29 Years of Sales | Growing YOY | $25 AOV | 14 Amazon Marketplaces",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   October 22nd\nWebsite Title:\nSBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles | 29 Years of Sales History | Still Growing YOY | $25 AOV | 14 Amazon Marketplaces\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified eCommerce Brand | Pre-Recorded Media & Collectibles\nBBS Subtitle:\n29 Years of Sales | Growing YOY | $25 AOV | 14 Amazon Marketplaces\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "152 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-038",
+    "exampleNumber": 38,
+    "emailSubject": "JES Realty Services OM Relaunch Final",
+    "sourceFile": "38_JES_Realty_Services_OM_Relaunch_Final.docx",
+    "sourceSha256": "13cbd930cd746c8c88ecb43b90e161694916cdfe2bdfa4887850920e7b0969c3",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 21st",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Real Estate Services & Lead Generation Company | 10 Employees | 30,000 Investors in Database | $30,000 Average Assignment Fee",
+      "bbs": "Real Estate Services & Lead Generation Company | 10 Employees",
+      "subtitle": "30,000 Investors in Database | $30,000 Average Assignment Fee",
+      "websiteCharacterCount": 125,
+      "bbsCharacterCount": 61,
+      "subtitleCharacterCount": 61
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 21st",
+      "Website Title:",
+      "Real Estate Services & Lead Generation Company | 10 Employees | 30,000 Investors in Database | $30,000 Average Assignment Fee",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Real Estate Services & Lead Generation Company | 10 Employees",
+      "BBS Subtitle:",
+      "30,000 Investors in Database | $30,000 Average Assignment Fee",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 21st\nWebsite Title:\nReal Estate Services & Lead Generation Company | 10 Employees | 30,000 Investors in Database | $30,000 Average Assignment Fee\nBBS & All Other Sites Title (<70 characters):\nReal Estate Services & Lead Generation Company | 10 Employees\nBBS Subtitle:\n30,000 Investors in Database | $30,000 Average Assignment Fee\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-039",
+    "exampleNumber": 39,
+    "emailSubject": "MiniArtis Relaunch Final",
+    "sourceFile": "39_MiniArtis_Relaunch_Final.docx",
+    "sourceSha256": "c4163c93118c74ab52bce1d578e4a03d7c09150b78d1b15757e1d305d1f6ccce",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 20th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Educational Musical Toys Brand | Amazon FBA eCommerce | Strong YOY Growth | 9-year Brand",
+      "bbs": "SBA Pre-Qualified Educational Music Toys Brand | Amazon FBA eCommerce",
+      "subtitle": "Strong YOY Growth | 9-year Brand",
+      "websiteCharacterCount": 106,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 32
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Amazon FBA Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Amazon eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 20th",
+      "Website Title:",
+      "SBA Pre-Qualified Educational Musical Toys Brand | Amazon FBA eCommerce | Strong YOY Growth | 9-year Brand",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified Educational Music Toys Brand | Amazon FBA eCommerce",
+      "BBS Subtitle:",
+      "Strong YOY Growth | 9-year Brand",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Amazon FBA Company is Represented by:",
+      "WebsiteClosers.com",
+      "Amazon eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 20th\nWebsite Title:\nSBA Pre-Qualified Educational Musical Toys Brand | Amazon FBA eCommerce | Strong YOY Growth | 9-year Brand\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified Educational Music Toys Brand | Amazon FBA eCommerce\nBBS Subtitle:\nStrong YOY Growth | 9-year Brand\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Amazon FBA Company is Represented by:\nWebsiteClosers.com\nAmazon eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-040",
+    "exampleNumber": 40,
+    "emailSubject": "PortMA OM Final",
+    "sourceFile": "40_PortMA_OM_Final.docx",
+    "sourceSha256": "88daae488fa4b194a3692c88a56b959295a455f6ddf39d101fc1d69b8a15bc85",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 14th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Market Research & Analytics Company | 16-Year Agency | 71.6 Net Promoter Score | Minimal Churn",
+      "bbs": "SBA Pre-Qual Market Research & Analytics Company | 16-Year Agency",
+      "subtitle": "71.6 Net Promoter Score | Minimal Churn",
+      "websiteCharacterCount": 112,
+      "bbsCharacterCount": 65,
+      "subtitleCharacterCount": 39
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 14th",
+      "Website Title:",
+      "SBA Pre-Qualified Market Research & Analytics Company | 16-Year Agency | 71.6 Net Promoter Score | Minimal Churn",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Market Research & Analytics Company | 16-Year Agency",
+      "BBS Subtitle:",
+      "71.6 Net Promoter Score | Minimal Churn",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 14th\nWebsite Title:\nSBA Pre-Qualified Market Research & Analytics Company | 16-Year Agency | 71.6 Net Promoter Score | Minimal Churn\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Market Research & Analytics Company | 16-Year Agency\nBBS Subtitle:\n71.6 Net Promoter Score | Minimal Churn\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Agency is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-041",
+    "exampleNumber": 41,
+    "emailSubject": "The Expert Resource OM",
+    "sourceFile": "41_The_Expert_Resource_OM.docx",
+    "sourceSha256": "e94e0cbdd386b0d39ffbab16b2a284353e1a80182e990da4f0f4b5e9751f959e",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 14th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Expert Witness Platform | Education, Marketing & Referrals for Physicians & Attorneys | 4,000 Active Subscribers | Semi-Absentee",
+      "bbs": "SBA Pre-Qualified | Expert Witness Platform for Physicians & Attorneys",
+      "subtitle": "4,000 Active Subscribers | Semi-Absentee",
+      "websiteCharacterCount": 146,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 40
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Expert Witness Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 14th",
+      "Website Title:",
+      "SBA Pre-Qualified Expert Witness Platform | Education, Marketing & Referrals for Physicians & Attorneys | 4,000 Active Subscribers | Semi-Absentee",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified | Expert Witness Platform for Physicians & Attorneys",
+      "BBS Subtitle:",
+      "4,000 Active Subscribers | Semi-Absentee",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Expert Witness Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 14th\nWebsite Title:\nSBA Pre-Qualified Expert Witness Platform | Education, Marketing & Referrals for Physicians & Attorneys | 4,000 Active Subscribers | Semi-Absentee\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified | Expert Witness Platform for Physicians & Attorneys\nBBS Subtitle:\n4,000 Active Subscribers | Semi-Absentee\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Expert Witness Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "146 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-042",
+    "exampleNumber": 42,
+    "emailSubject": "GlowCo CalmCarry Relaunch Final",
+    "sourceFile": "42_GlowCo_CalmCarry_Relaunch_Final.docx",
+    "sourceSha256": "136bc9374a21aa42d43e8c9e323a639872b8ad13d8412cd32c4d965d23dbaaf9",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 13th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "DTC Wellness eCommerce Brand | Sleep & Relaxation Sectors | Semi-Absentee Ownership with Full Team | 510,000+ Monthly Visits | Loyal Customer Base",
+      "bbs": "DTC Wellness eCom Brand | Sleep & Relaxation | Semi-Absentee with Team",
+      "subtitle": "510,000+ Monthly Visits | Loyal Customer Base",
+      "websiteCharacterCount": 146,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 45
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 13th",
+      "Website Title:",
+      "DTC Wellness eCommerce Brand | Sleep & Relaxation Sectors | Semi-Absentee Ownership with Full Team | 510,000+ Monthly Visits | Loyal Customer Base",
+      "BBS & All Other Sites Title (<70 characters):",
+      "DTC Wellness eCom Brand | Sleep & Relaxation | Semi-Absentee with Team",
+      "BBS Subtitle:",
+      "510,000+ Monthly Visits | Loyal Customer Base",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 13th\nWebsite Title:\nDTC Wellness eCommerce Brand | Sleep & Relaxation Sectors | Semi-Absentee Ownership with Full Team | 510,000+ Monthly Visits | Loyal Customer Base\nBBS & All Other Sites Title (<70 characters):\nDTC Wellness eCom Brand | Sleep & Relaxation | Semi-Absentee with Team\nBBS Subtitle:\n510,000+ Monthly Visits | Loyal Customer Base\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "146 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-043",
+    "exampleNumber": 43,
+    "emailSubject": "NeoVault OM Final",
+    "sourceFile": "43_NeoVault_OM_Final.docx",
+    "sourceSha256": "ac6de6c5c5195f95120f9133bf74d849919b5bb90c08c54e1e16300f23274a09",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "October 16th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Collectible Trading Card eCommerce Platform | 1,022 Active Customers | 54.2% Repeat Order Rate",
+      "bbs": "Collectible Trading Card eCommerce Platform | 1,022 Active Customers",
+      "subtitle": "54% Repeat Orders | 242 Active Affiliates | Seller Financing",
+      "websiteCharacterCount": 94,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 60
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Online Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   October 16th",
+      "Website Title:",
+      "Collectible Trading Card eCommerce Platform | 1,022 Active Customers | 54.2% Repeat Order Rate",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Collectible Trading Card eCommerce Platform | 1,022 Active Customers",
+      "BBS Subtitle:",
+      "54% Repeat Orders | 242 Active Affiliates | Seller Financing",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Online Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   October 16th\nWebsite Title:\nCollectible Trading Card eCommerce Platform | 1,022 Active Customers | 54.2% Repeat Order Rate\nBBS & All Other Sites Title (<70 characters):\nCollectible Trading Card eCommerce Platform | 1,022 Active Customers\nBBS Subtitle:\n54% Repeat Orders | 242 Active Affiliates | Seller Financing\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Online Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-044",
+    "exampleNumber": 44,
+    "emailSubject": "EastinIT Security OM Final",
+    "sourceFile": "44_EastinIT_Security_OM_Final.docx",
+    "sourceSha256": "3f17e72058e048e37190ebd2eeb095f166054f5285022cc16e7a8dcbcc7e979c",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 12th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified IT Consulting Firm | Microsoft Security & Infrastructure | 15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)",
+      "bbs": "SBA Pre-Qual IT Consulting Firm | Microsoft Security & Infrastructure",
+      "subtitle": "15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)",
+      "websiteCharacterCount": 143,
+      "bbsCharacterCount": 69,
+      "subtitleCharacterCount": 66
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This IT Firm is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "IT & MSP Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 12th",
+      "Website Title:",
+      "SBA Pre-Qualified IT Consulting Firm | Microsoft Security & Infrastructure | 15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual IT Consulting Firm | Microsoft Security & Infrastructure",
+      "BBS Subtitle:",
+      "15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This IT Firm is Represented by:",
+      "WebsiteClosers.com",
+      "IT & MSP Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 12th\nWebsite Title:\nSBA Pre-Qualified IT Consulting Firm | Microsoft Security & Infrastructure | 15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual IT Consulting Firm | Microsoft Security & Infrastructure\nBBS Subtitle:\n15-Year Company | 24 Active Clients | 43% YOY Growth (TTM vs 2025)\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis IT Firm is Represented by:\nWebsiteClosers.com\nIT & MSP Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "143 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-045",
+    "exampleNumber": 45,
+    "emailSubject": "Pool Monopoly Relaunch Final",
+    "sourceFile": "45_Pool_Monopoly_Relaunch_Final.docx",
+    "sourceSha256": "c73126ef337a15edc90848bff4a224ac1de4fa8292b76cc09840a59dc11cff63",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "October 5th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Digital Marketing Agency | Pool Services Industry | 117 Active Clients | 100% Recurring Revenue | 60% SDE Margin",
+      "bbs": "SBA Pre-Qualified Digital Marketing Agency | Pool Services Industry",
+      "subtitle": "117 Active Clients | 100% Recurring Revenue | 60% SDE Margin",
+      "websiteCharacterCount": 130,
+      "bbsCharacterCount": 67,
+      "subtitleCharacterCount": 60
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Agency is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Agency Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   October 5th",
+      "Website Title:",
+      "SBA Pre-Qualified Digital Marketing Agency | Pool Services Industry | 117 Active Clients | 100% Recurring Revenue | 60% SDE Margin",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified Digital Marketing Agency | Pool Services Industry",
+      "BBS Subtitle:",
+      "117 Active Clients | 100% Recurring Revenue | 60% SDE Margin",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Agency is Represented by:",
+      "WebsiteClosers.com",
+      "Agency Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   October 5th\nWebsite Title:\nSBA Pre-Qualified Digital Marketing Agency | Pool Services Industry | 117 Active Clients | 100% Recurring Revenue | 60% SDE Margin\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified Digital Marketing Agency | Pool Services Industry\nBBS Subtitle:\n117 Active Clients | 100% Recurring Revenue | 60% SDE Margin\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Agency is Represented by:\nWebsiteClosers.com\nAgency Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-046",
+    "exampleNumber": 46,
+    "emailSubject": "Velano Care Relaunch Final",
+    "sourceFile": "46_Velano_Care_Relaunch_Final.docx",
+    "sourceSha256": "cc3605db7f4e0378478ec0b746073569df7aee7b732d0d790c28ce2c04a4ab35",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 7th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "Health & Wellness eCommerce Brand | International Markets | Seller Financing | $60 AOV | 30% Margin | Semi-Absentee",
+      "bbs": "Health & Wellness eCom Brand | International Markets | Seller Financed",
+      "subtitle": "$60 AOV | 30% Margin | Semi-Absentee",
+      "websiteCharacterCount": 115,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 36
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 7th",
+      "Website Title:",
+      "Health & Wellness eCommerce Brand | International Markets | Seller Financing | $60 AOV | 30% Margin | Semi-Absentee",
+      "BBS & All Other Sites Title (<70 characters):",
+      "Health & Wellness eCom Brand | International Markets | Seller Financed",
+      "BBS Subtitle:",
+      "$60 AOV | 30% Margin | Semi-Absentee",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 7th\nWebsite Title:\nHealth & Wellness eCommerce Brand | International Markets | Seller Financing | $60 AOV | 30% Margin | Semi-Absentee\nBBS & All Other Sites Title (<70 characters):\nHealth & Wellness eCom Brand | International Markets | Seller Financed\nBBS Subtitle:\n$60 AOV | 30% Margin | Semi-Absentee\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-047",
+    "exampleNumber": 47,
+    "emailSubject": "Chore OM Final",
+    "sourceFile": "47_Chore_OM_Final.docx",
+    "sourceSha256": "30d3ba67a5e853f04daf72818ea472922b9d4498f0f220ae2525b5f2a04b3e34",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Oct 6th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company | Recurring Revenue Model | Zero Marketing Spend | 100+ Active Clients",
+      "bbs": "SBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company",
+      "subtitle": "Recurring Revenue Model | Zero Marketing Spend | 100+ Active Clients",
+      "websiteCharacterCount": 135,
+      "bbsCharacterCount": 64,
+      "subtitleCharacterCount": 68
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Tech Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Oct 6th",
+      "Website Title:",
+      "SBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company | Recurring Revenue Model | Zero Marketing Spend | 100+ Active Clients",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company",
+      "BBS Subtitle:",
+      "Recurring Revenue Model | Zero Marketing Spend | 100+ Active Clients",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Tech Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Oct 6th\nWebsite Title:\nSBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company | Recurring Revenue Model | Zero Marketing Spend | 100+ Active Clients\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified AI Tech-Enabled Back-Office Operations Company\nBBS Subtitle:\nRecurring Revenue Model | Zero Marketing Spend | 100+ Active Clients\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Tech Company is Represented by:\nWebsiteClosers.com\nTechnology Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-048",
+    "exampleNumber": 48,
+    "emailSubject": "Hillbilly Einstein Performance & Parts OM Final",
+    "sourceFile": "48_Hillbilly_Einstein_Performance__Parts_OM_Final.docx",
+    "sourceSha256": "3e610f8fb8b19d2b1b944076cc2042cbd3e383915819179ab94799bfe842c91b",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Sept 30th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "B2B Truck Parts eCommerce Supplier | 75% Repeat Clients | Zero Ad Spend | $2,800+ AOV | Seller Financing Available",
+      "bbs": "B2B Truck Parts eCom Supplier | 75% Repeat Clients | Zero Ad Spend",
+      "subtitle": "$2,800+ AOV | Seller Financing Available",
+      "websiteCharacterCount": 114,
+      "bbsCharacterCount": 66,
+      "subtitleCharacterCount": 40
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Sept 30th",
+      "Website Title:",
+      "B2B Truck Parts eCommerce Supplier | 75% Repeat Clients | Zero Ad Spend | $2,800+ AOV | Seller Financing Available",
+      "BBS & All Other Sites Title (<70 characters):",
+      "B2B Truck Parts eCom Supplier | 75% Repeat Clients | Zero Ad Spend",
+      "BBS Subtitle:",
+      "$2,800+ AOV | Seller Financing Available",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Sept 30th\nWebsite Title:\nB2B Truck Parts eCommerce Supplier | 75% Repeat Clients | Zero Ad Spend | $2,800+ AOV | Seller Financing Available\nBBS & All Other Sites Title (<70 characters):\nB2B Truck Parts eCom Supplier | 75% Repeat Clients | Zero Ad Spend\nBBS Subtitle:\n$2,800+ AOV | Seller Financing Available\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-049",
+    "exampleNumber": 49,
+    "emailSubject": "Splendies Relaunch Final",
+    "sourceFile": "49_Splendies_Relaunch_Final.docx",
+    "sourceSha256": "856d0037b47c9c9c23b88c27ecef5bbd0116b6a16da5ee39eb379f36896d7599",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": true,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Sept 29th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified Subscription Brand | Women's Intimate Wear | Founded in 2013 | 75% YOY Profit Growth | 96% Recurring Revenue Model | 280 Proprietary Products",
+      "bbs": "SBA Pre-Qual Subscription Brand | Women's Intimate Wear | Founded 2013",
+      "subtitle": "75% YOY Growth | 96% Recurring Revenue | 280 Proprietary Products",
+      "websiteCharacterCount": 159,
+      "bbsCharacterCount": 70,
+      "subtitleCharacterCount": 65
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Sept 29th",
+      "Website Title:",
+      "SBA Pre-Qualified Subscription Brand | Women's Intimate Wear | Founded in 2013 | 75% YOY Profit Growth | 96% Recurring Revenue Model | 280 Proprietary Products",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qual Subscription Brand | Women's Intimate Wear | Founded 2013",
+      "BBS Subtitle:",
+      "75% YOY Growth | 96% Recurring Revenue | 280 Proprietary Products",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Sept 29th\nWebsite Title:\nSBA Pre-Qualified Subscription Brand | Women's Intimate Wear | Founded in 2013 | 75% YOY Profit Growth | 96% Recurring Revenue Model | 280 Proprietary Products\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qual Subscription Brand | Women's Intimate Wear | Founded 2013\nBBS Subtitle:\n75% YOY Growth | 96% Recurring Revenue | 280 Proprietary Products\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "WEBSITE_TITLE_OVER_140",
+        "severity": "warning",
+        "detail": "159 characters; maximum 140"
+      },
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  },
+  {
+    "referenceId": "DH-LIST-050",
+    "exampleNumber": 50,
+    "emailSubject": "BBQ Generals OM Final",
+    "sourceFile": "50_BBQ_Generals_OM_Final.docx",
+    "sourceSha256": "fcf1848fa77df3c98c89aa37446330a27aded11eb204f53ec1b8b7d1b1d448ab",
+    "sourceType": "client_supplied_listing_info_docx",
+    "isTestReference": true,
+    "isRelaunch": false,
+    "publication": {
+      "approvalRaw": "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "channelsRaw": "Website, Facebook, Instagram, BBS, etc.",
+      "channels": [
+        "Website",
+        "Facebook",
+        "Instagram",
+        "BBS"
+      ]
+    },
+    "bbs": {
+      "tierFromSource": "Showcase",
+      "tierInstructionRaw": "Showcase (No Auto Renew on Diamond – Email me)",
+      "renewalInstructionRaw": "(No Auto Renew on Diamond – Email me)"
+    },
+    "blast": {
+      "instructionsRaw": "Sept 25th",
+      "confirmedCalendarDate": null,
+      "calendarStatus": "not_scheduled"
+    },
+    "askingPrice": {
+      "sourceRaw": null,
+      "isOpenPrice": false,
+      "amount": null
+    },
+    "titles": {
+      "website": "SBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand | $1,328 AOV | Full Team in Place | 4 Years in Operation",
+      "bbs": "SBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand",
+      "subtitle": "$1,328 AOV | Full Team in Place | 4 Years in Operation",
+      "websiteCharacterCount": 125,
+      "bbsCharacterCount": 68,
+      "subtitleCharacterCount": 54
+    },
+    "descriptionInstructions": {
+      "headingRaw": "Description:",
+      "websiteRaw": "Website: Company Profile +",
+      "otherSitesRaw": "All Other Sites: Intro +"
+    },
+    "representation": {
+      "introRaw": "This Company is Represented by:",
+      "brokerageRaw": "WebsiteClosers.com",
+      "brokerDescriptionRaw": "Technology, Internet & eCommerce Business Brokers"
+    },
+    "sourceParagraphs": [
+      "Approved:     Website, Facebook, Instagram, BBS, etc.",
+      "BBS Listing:   Showcase (No Auto Renew on Diamond – Email me)",
+      "Email Blast:   Sept 25th",
+      "Website Title:",
+      "SBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand | $1,328 AOV | Full Team in Place | 4 Years in Operation",
+      "BBS & All Other Sites Title (<70 characters):",
+      "SBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand",
+      "BBS Subtitle:",
+      "$1,328 AOV | Full Team in Place | 4 Years in Operation",
+      "Description:",
+      "Website: Company Profile +",
+      "All Other Sites: Intro +",
+      "This Company is Represented by:",
+      "WebsiteClosers.com",
+      "Technology, Internet & eCommerce Business Brokers"
+    ],
+    "sourceText": "Approved:     Website, Facebook, Instagram, BBS, etc.\nBBS Listing:   Showcase (No Auto Renew on Diamond – Email me)\nEmail Blast:   Sept 25th\nWebsite Title:\nSBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand | $1,328 AOV | Full Team in Place | 4 Years in Operation\nBBS & All Other Sites Title (<70 characters):\nSBA Pre-Qualified eCommerce Company | Outdoor Kitchen & Living Brand\nBBS Subtitle:\n$1,328 AOV | Full Team in Place | 4 Years in Operation\nDescription:\nWebsite: Company Profile +\nAll Other Sites: Intro +\nThis Company is Represented by:\nWebsiteClosers.com\nTechnology, Internet & eCommerce Business Brokers",
+    "validationFlags": [
+      {
+        "code": "RENEWAL_WORDING_REQUIRES_REVIEW",
+        "severity": "info",
+        "detail": "Showcase tier references Diamond renewal instruction; preserved exactly"
+      },
+      {
+        "code": "ASKING_PRICE_UNAVAILABLE",
+        "severity": "info",
+        "detail": "Asking price absent from reference; cannot independently verify tier rule"
+      }
+    ]
+  }
+]

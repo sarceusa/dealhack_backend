@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello {{ broker_name }},</p>
+<p>The seller has <strong>completed and submitted</strong> the Seller Interview for <strong>{{ company_name }}</strong> ({{ deal_code }}).</p>
+<p>{{ complete }} of {{ total }} required questions were answered or marked not applicable. CIM production moves to the next stage once the financial information is complete.</p>
+<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Open the deal</a></p>
+{% endblock %}

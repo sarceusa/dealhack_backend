@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello {{ broker_name }},</p>
+<p>The CIM for <strong>{{ company_name }}</strong> ({{ deal_code }}) was approved on {{ approved_at|date:"F j, Y" }}, but the listing content has not been approved yet.</p>
+<p>Please review and approve the Marketplace description, Company Overview and titles so the launch can be scheduled.</p>
+<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Review listing content</a></p>
+{% endblock %}

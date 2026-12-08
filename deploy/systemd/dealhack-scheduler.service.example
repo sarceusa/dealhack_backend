@@ -1,0 +1,17 @@
+[Unit]
+Description=DealHack Celery scheduler (single instance only)
+After=network.target redis-server.service
+[Service]
+User=dealhack
+Group=dealhack
+WorkingDirectory=/opt/dealhack/backend
+EnvironmentFile=/etc/dealhack/dealhack.env
+ExecStart=/opt/dealhack/venv/bin/celery -A config beat --loglevel=INFO --schedule=/var/lib/dealhack/celerybeat-schedule
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dealhack /var/log/dealhack
+[Install]
+WantedBy=multi-user.target

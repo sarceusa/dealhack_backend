@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.venv/
+legacy_react_client/node_modules/
+private_media/
+staticfiles/
+*.sqlite3
+*.log
+*.dump
+*.bak
+*.sql
+*.key

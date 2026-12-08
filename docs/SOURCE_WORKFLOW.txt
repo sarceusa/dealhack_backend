@@ -1,0 +1,588 @@
+STEP 1 — CREATE DEAL & GENERATE SELLER INTERVIEW
+The broker logs into DealHack.ai and selects Create New Deal.
+
+All initial information should be collected on one well-designed page.
+
+The page should include:
+
+Company name and website URL.
+
+Owner name and contact information, including email address.
+
+Broker name, automatically populated from the logged-in account.
+
+Brokerage brand (Website Closers, SellerForce, DealPipe, or another configured brand).
+
+Business type/industry.
+
+Basic company information, including a brief description of the business.
+
+An open text box where the broker can provide additional information, initial call notes, instructions, or anything else relevant.
+
+An optional upload for the initial owner call, either as an audio/video recording or a written transcript.
+
+Supporting document uploads, if available.
+
+The primary CTA at the bottom of this page will be:
+
+GENERATE SELLER INTERVIEW
+
+Upon submission, the system should immediately establish a secure deal workspace, preserve the uploaded information, research the company's website and industry, and generate a customized Seller Interview.
+
+The interview should follow the professional two-column format and content standards previously supplied, using our newer Seller Interviews as examples of the quality and depth expected.
+
+Our historical questionnaire library should be used to understand the types of questions we ask, but the AI must develop additional company-specific and industry-specific questions using its research and common sense.
+
+The interview should be prepopulated with information the AI can reasonably establish. Information that cannot be confirmed should remain open for seller input rather than being invented.
+
+The independent Editor Agent must review the interview before it is presented, checking for repetitive questions, missing information, factual accuracy, industry relevance, and professional formatting.
+
+Step 1 must produce a fully editable Seller Interview within the DealHack platform, with a downloadable Word version.
+
+STEP 2 — EDIT, SAVE & SEND SELLER INTERVIEW
+After the interview is generated, the broker should immediately see it within DealHack.ai.
+
+The interface should resemble a professional document editor, allowing the broker to:
+
+Review and edit any question or prepopulated response.
+
+Add, remove, or rearrange questions.
+
+Insert new sections and explanatory information.
+
+Add tables, charts, images, or other supporting materials.
+
+Enter additional instructions through an AI-assisted editing box.
+
+Save changes and download the interview as a Word document at any time.
+
+Autosave is mandatory. The broker should never lose work because they forgot to click Save or closed the browser.
+
+There should still be a visible Save control and a clear indication that changes have been saved.
+
+At the bottom of the interview page, provide two prominent controls:
+
+SEND INTERVIEW TO CLIENT
+
+REVIEW CIM
+
+The Send Interview to Client button should send a professionally designed HTML email to the seller's email address, explaining the purpose of the interview, what is required, and how to complete it.
+
+The seller should access the interview through a secure, browser-based link. They should not need to download Word, install software, or create a complicated account.
+
+Seller Experience
+I want the seller's experience to resemble DocuSign in its simplicity and professionalism, except that we are collecting answers rather than signatures.
+
+The seller should be able to:
+
+Open the interview directly from the email.
+
+Review and modify all prepopulated answers.
+
+Complete unanswered questions directly in the browser.
+
+See a running tally of completed and outstanding questions.
+
+Move easily between questions and sections.
+
+Upload supporting documents, images, or financial information.
+
+Add tables, charts, and additional commentary where appropriate.
+
+Add information to the end of the interview, even if we did not specifically ask for it.
+
+Download the interview in Word format at any time.
+
+Return later and resume exactly where they left off.
+
+All responses should save automatically as the seller works.
+
+The system should clearly distinguish unanswered questions from completed responses. An unanswered item should not be considered complete simply because it contains AI-prepopulated information unless that information has been confirmed by the seller or broker.
+
+At the conclusion, provide the seller with a prominent button:
+
+FINISH DOCUMENT
+
+The system should identify outstanding required questions before submission and allow appropriate treatment of questions that are not applicable.
+
+Once the seller submits the document, a confirmation should appear:
+
+"Thank you. Your completed Seller Interview has been submitted to your broker for further processing. No additional action is required at this time."
+
+The broker should automatically receive an email notification that the Seller Interview has been completed and that CIM production has entered the next stage.
+
+The initial performance target is to have the completed CIM available for broker review within 15 minutes of receiving all required information, including acceptable financial statements. If information is incomplete or production exceeds this target, the interface must display the actual status and explain the delay. We should not send an inaccurate promise of completion.
+
+Document Status Indicators
+The broker's workspace should clearly display status updates, such as:
+
+Interview Generated
+
+Interview Edited
+
+Interview Sent to Client
+
+Client Completing Interview
+
+Interview Submitted
+
+Financials Ready
+
+CIM in Development
+
+CIM Ready for Review
+
+Once the interview is successfully emailed, the Send button should turn green, display a checkmark, and indicate Sent, with the actual delivery timestamp.
+
+The system should distinguish successful email-provider acceptance from confirmed seller access or completion.
+
+Financial Information
+A CIM cannot be generated without the required financial information.
+
+The broker must be able to upload financial statements, Excel workbooks, profit-and-loss reports, SDE/EBITDA adjustments, and other relevant information.
+
+The system should extract the financial information, organize it into the financial dashboard, reconcile calculations, and identify any missing or conflicting information.
+
+The AI must not create unsupported financial information or silently resolve material discrepancies.
+
+The required financials and completed Seller Interview are mandatory inputs before final CIM production. The initial call recording remains optional.
+
+STEP 3 — EDIT, REGENERATE & APPROVE CIM
+Once the Seller Interview has been submitted and the financial information is complete, the production agents should automatically begin researching, writing, designing, and creating the CIM.
+
+When the broker returns to the deal, the next major workflow page should be:
+
+EDIT & DOWNLOAD CIM
+
+This page should display the generated CIM in a professional document preview.
+
+The broker should be able to:
+
+Review the CIM page by page.
+
+Download the editable PowerPoint.
+
+Download the optimized, high-quality PDF.
+
+Provide comments and revision instructions in an AI-powered chat box.
+
+Request changes to individual pages, charts, images, financial presentations, or narrative sections.
+
+See the progress of requested changes.
+
+Review the revised CIM without losing the previous version.
+
+After the broker enters revisions, the primary CTA should be:
+
+REGENERATE CIM
+
+The system should apply the changes, regenerate the affected material, and return a new version for review.
+
+The AI should make targeted revisions whenever possible rather than unnecessarily rebuilding the entire presentation.
+
+CIM Quality Control
+All CIMs must comply with the investment-banking-grade standards established in our project documents.
+
+This includes sophisticated visual design, compelling investment narratives, accurate financials, relevant industry research, appropriate imagery, consistent branding, and excellent page composition.
+
+The system must use the independent Principal Editor Agent to review the final work before presenting it to the broker.
+
+The Editor Agent must inspect both content and actual rendered pages, identify defects, return work for correction, and independently verify the results.
+
+Unresolved critical defects must prevent release.
+
+As previously agreed, the final output must be substantially better than the prior benchmark OMs we have produced. We should not accept a mediocre CIM merely because it was generated successfully.
+
+Learning From Broker Corrections
+Every broker revision should be captured and classified in the backend.
+
+The system should identify recurring correction patterns, including:
+
+Changes to writing style or investment positioning.
+
+Recurring questions added to Seller Interviews.
+
+Financial presentation improvements.
+
+Image and design preferences.
+
+Missing content sections.
+
+Repetitive editorial issues.
+
+Inaccurate or undesirable phrasing.
+
+If the same correction is requested repeatedly across different deals, the system should flag it as a candidate permanent improvement.
+
+It should determine whether the issue is company-specific, industry-specific, brand-specific, or applicable across the entire platform.
+
+The AI should prepare permanent improvement proposals automatically, but changes to master content standards, prompts, templates, or application code must follow our previously agreed approval and testing process.
+
+This allows continuous improvement without letting the system drift away from established standards.
+
+CIM Approval
+When the broker is satisfied, they should click:
+
+APPROVE CIM
+
+This should lock the approved version as the current approved deliverable while preserving prior versions.
+
+The next CTA should become:
+
+GENERATE LISTING CONTENT
+
+STEP 4 — GENERATE, REVIEW & APPROVE LISTING CONTENT
+Once the CIM is approved, the system should automatically generate the two principal pieces of listing content:
+
+A. Marketplace Content
+
+B. Company Overview
+
+These must follow our previously supplied writing, format, confidentiality, and AEO standards.
+
+I have provided a substantial library of examples taken directly from listing content that I personally reviewed, revised, and approved for design. Those materials should be used to establish the writing standards for this system.
+
+A. Marketplace Content
+The Marketplace Content is used for BizBuySell and other third-party business-for-sale websites.
+
+Requirements:
+
+Maximum 4,000 characters, including spaces.
+
+Written in compelling, professional, investment-banking-quality prose.
+
+Paragraph format only, without unnecessary bullets or section headings.
+
+Strong emphasis on the company's advantages, business model, earnings quality, operations, and growth opportunities.
+
+SBA financing information presented in accordance with our established rules where applicable.
+
+Strict anonymity: no identifying names, URLs, distinctive product names, or other information that would reveal the company.
+
+AEO-aware writing that remains natural and persuasive.
+
+No unnecessary disclaimers, source references, or negative promotional commentary.
+
+The system must enforce these restrictions automatically before presenting the content for approval.
+
+B. Company Overview
+The Company Overview appears on our own brokerage websites and should be written differently from the Marketplace Content, while using the same verified underlying company information.
+
+It must follow the established structure:
+
+Business Model
+
+SBA Financing, where applicable
+
+Digital Marketing & Traffic
+
+Operations
+
+Growth Opportunities
+
+Broker Takeaways
+
+Summary
+
+The content should be tailored to the actual business. For traditional companies, the relevant operational and market sections may differ, but the writing must retain the same professional standard and overall presentation logic.
+
+It must be informative, compelling, professionally written, AEO-optimized, and strictly anonymized when published as a confidential listing.
+
+Our approved content examples should be treated as the primary reference for writing style, length, positioning, and structure.
+
+Broker Review
+The broker should be able to review both documents directly in the platform, edit them manually, or request changes through an AI-assisted text box.
+
+The primary CTA should be:
+
+APPROVE LISTING CONTENT
+
+When approved, the system should lock the approved content version and initiate the administrative listing process.
+
+Approval Reminders
+If more than 24 hours passes after the CIM is approved and the listing content is available for review, without the broker approving the listing content, the system should automatically email the broker, me, and our configured administration team.
+
+The email should clearly identify the deal, explain that listing-content approval remains outstanding, and provide a direct link to the approval page.
+
+The system should track the reminder and prevent unnecessary duplicate messages.
+
+STEP 5 — GENERATE LISTING INFO FOR ADMIN & SCHEDULE LAUNCH
+Once the broker approves the Marketplace Content and Company Overview, the system should automatically create the Listing Info for Admin document.
+
+I have supplied approximately 50 examples of the exact listing instructions I provide to our administrators. These examples are important because they demonstrate the precise wording, structure, marketing approach, and title selection I expect.
+
+The system should produce the same fields and overall format, customized to the particular deal.
+
+A. Publication Approval
+The form begins with:
+
+Approved: Website, Facebook, Instagram, BBS, etc.
+
+This should be the default unless publication channels are specifically restricted.
+
+B. BBS Listing Tier
+The system must automatically determine whether the listing should be Showcase or Diamond.
+
+Updated rule:
+
+Deals with an asking price greater than $7 million should be designated Diamond.
+
+Deals at or below $7 million should ordinarily be Showcase.
+
+The previously established special rule for open-price listings with earnings above $2 million should also qualify for Diamond.
+
+Where the price or earnings information necessary for this determination is unavailable, the system should flag the listing for administrative confirmation.
+
+Diamond renewal instructions must be included in the form and must not be omitted.
+
+The examples contain specific instructions regarding automatic renewals and email notifications. Those instructions should be preserved as an administrative control rather than allowing the system to enable unrestricted renewals.
+
+C. Email Blast / Launch Date
+We maintain a Google Sheets scheduling calendar for our brokerage listings.
+
+The Website Closers calendar is located here:
+
+https://docs.google.com/spreadsheets/d/1Z_jNzLAkf_d932O7YbCyHZJ24ONBU7XanMS9ePHDT_8/edit?gid=920888480#gid=920888480
+
+The system will need authorized Google Sheets integration with the appropriate permissions.
+
+Once listing content has been approved, it should:
+
+Identify the appropriate brand-specific listing calendar.
+
+Review the available launch dates.
+
+Select the next available business-day slot in accordance with the calendar's scheduling rules.
+
+Enter the company/deal name into that slot.
+
+Save and confirm the calendar change.
+
+Insert the confirmed date into the Listing Info for Admin document.
+
+Include the date in the administrative notification email.
+
+The system must avoid double-booking calendar slots. If a slot becomes unavailable before the update is completed, it should select the next eligible slot.
+
+The launch date should be confirmed by the actual Google Sheets update—not merely suggested by AI.
+
+The system should preserve our ability to designate specific AM/PM email blast dates and multiple launch dates when appropriate, consistent with the supplied examples.
+
+D. Website Title — Maximum 140 Characters
+This is an updated requirement and supersedes the earlier 200-character limit.
+
+The system must generate an attractive, descriptive, AEO-optimized website listing title containing no more than 140 characters, including spaces.
+
+The website title should communicate the most compelling elements of the business, such as:
+
+Industry and business type.
+
+SBA prequalification, if applicable.
+
+Recurring revenue or customer retention.
+
+Established operating history.
+
+Important financial or operating KPIs.
+
+Seller financing, if applicable.
+
+Semi-absentee ownership or management depth.
+
+Other differentiating investment highlights.
+
+The AI must exercise investment-banking-level judgment in selecting which elements deserve prominence.
+
+E. BBS & Other Marketplace Title — Maximum 70 Characters
+The system must also create a separate title for BizBuySell and other third-party marketplaces.
+
+Maximum 70 characters, including spaces.
+
+Importantly, I generally derive this title from the longer website title, selecting the strongest opening elements rather than developing an unrelated headline.
+
+The objective is to preserve consistency across our marketing while adapting to each platform's character restrictions.
+
+F. BBS Subtitle — Maximum 70 Characters
+The BBS subtitle should also be no more than 70 characters, including spaces.
+
+This should generally use the next-most-compelling information from the website title that was not included in the main BBS title.
+
+In other words:
+
+Website Title → BBS Main Title + BBS Subtitle
+
+The two BBS fields should work together, without repeating the same information unnecessarily.
+
+This is an important point, and the 50 approved examples demonstrate exactly how I approach these titles.
+
+All character limits must be validated programmatically.
+
+G. Description Instructions
+The Listing Info for Admin should contain:
+
+Description:
+
+Website: Company Profile +
+
+All Other Sites: Intro +
+
+These should remain in the form, consistent with our established administrative workflow.
+
+The actual approved Company Overview and Marketplace Content should accompany the document so the administration team has everything necessary to complete the listing.
+
+H. Industry-Specific Representation Language
+At the bottom of the Listing Info for Admin, the representation language must be automatically customized to the type of business.
+
+For example:
+
+This Agency is Represented by:
+
+WebsiteClosers.com
+
+Agency Business Brokers
+
+For a SaaS business:
+
+This SaaS Company is Represented by:
+
+WebsiteClosers.com
+
+SaaS Business Brokers
+
+For an eCommerce business:
+
+This eCommerce Company is Represented by:
+
+WebsiteClosers.com
+
+Technology, Internet & eCommerce Business Brokers
+
+The wording should reflect the actual company type and the configured brokerage brand.
+
+This is important for SEO, AEO, and consistency across our listings.
+
+The software should use the historical examples to build a controlled library of industry-specific representation language rather than inventing inconsistent terminology for every transaction.
+
+Brand names and representation language must always reflect the organization responsible for the deal.
+
+I. Administrative Delivery
+Once the listing content is approved and the calendar has been updated, the system should send a polished HTML email to me and the designated administration team, copying the broker.
+
+This email must contain or attach:
+
+Approved Marketplace Content.
+
+Approved Company Overview.
+
+Completed Listing Info for Admin.
+
+Confirmed launch and email blast dates.
+
+Website listing title.
+
+BBS title and subtitle.
+
+BBS tier and renewal instructions.
+
+Deal identification and applicable brokerage brand.
+
+Links to the approved Seller Interview, PowerPoint CIM, and PDF CIM.
+
+All files must remain available within the secure deal workspace.
+
+Email delivery and the calendar update must be independently confirmed and recorded.
+
+At this point, the core Seller Interview, CIM, Listing Content, and administrative listing workflow is complete.
+
+STEP 6 — RELAUNCH EXISTING DEALS
+We frequently relaunch listings, sometimes approximately every two weeks.
+
+The broker must have a separate RELAUNCH DEAL option within each deal workspace.
+
+The broker should be asked whether there is new information.
+
+If there are material changes, the system should update the appropriate underlying deal information and determine whether the CIM needs revision.
+
+If there are no material changes, the existing approved CIM should remain unchanged.
+
+In either case, the system should generate fresh Marketplace Content, Company Overview, website title, BBS title, BBS subtitle, and Listing Info for Admin.
+
+The relaunch content must be materially different in wording and positioning from prior versions while remaining factually accurate and compliant with our AEO and confidentiality standards.
+
+The same broker approval, calendar scheduling, administrator notification, and quality-control procedures should apply to relaunches.
+
+STEP 7 — OTHER REQUIRED PLATFORM FUNCTIONALITY
+The workflow described above is the primary broker-facing production process. However, all other functionality previously approved in the SOWs and Master Project Brief remains part of the project.
+
+That includes:
+
+Secure broker, seller, administrator, and owner portals.
+
+Persistent deal workspaces and document histories.
+
+Industry-specific AI research.
+
+Financial dashboards, SDE/EBITDA adjustments, and validation.
+
+Pre-OM information completeness scoring.
+
+Seller Interview follow-up generation.
+
+Broker voice assistant.
+
+Deal-specific AI chat with document awareness.
+
+Automated buyer-facing Q&A packages.
+
+Administrator production dashboards.
+
+Independent Principal Editor and visual quality assurance.
+
+Software Developer Agent and autonomous system monitoring.
+
+Approval-controlled software changes.
+
+Automated backups, security, testing, and recovery.
+
+Multi-brand support.
+
+Automated notification and delivery systems.
+
+Controlled recursive learning based on verified corrections.
+
+We do not want previously excluded features introduced without authorization, but none of the original approved functionality should be eliminated simply because this email focuses on the primary broker workflow.
+
+AI MODEL SELECTION & COST CONTROL
+Cost efficiency is a fundamental requirement of this project.
+
+The software must intelligently choose between ordinary deterministic processing, approved free tools, low-cost AI models, and premium AI models based on the complexity and quality requirements of each task.
+
+We do not want to use expensive models for straightforward work that can be performed just as well for pennies or without AI.
+
+However, we will not compromise investment-banking-grade content, editorial judgment, financial accuracy, document aesthetics, confidentiality, or software reliability merely to reduce token costs.
+
+The system must automatically escalate to stronger models when necessary, cache reusable work, avoid redundant processing, and track costs by agent, workflow, and deal.
+
+The objective is the lowest practical cost for a professionally verified result, not simply the cheapest possible model.
+
+QUALITY CONTROL, TESTING & DEVELOPMENT ACCOUNTABILITY
+We have spent considerable time discussing the importance of avoiding the problems experienced with our earlier AI software development efforts.
+
+I want to reiterate that the development team must focus on verified end-to-end outcomes rather than simply producing code, completing tasks, or reporting passing unit tests.
+
+The independent QA process must demonstrate that each workflow actually functions in the application.
+
+That means testing the complete process: broker creates a deal, seller receives and completes the interview, financials are processed, the CIM is generated and edited, listing content is approved, Google Sheets is updated, and the administration team receives the complete approved package.
+
+Every requirement must be tracked against the SOW and independently verified before it is marked complete.
+
+AI agents must not enter uncontrolled development or editing loops. Any unresolved issue must be documented, escalated appropriately, and corrected through a controlled process.
+
+Finally, the developer responsible for technical oversight must independently verify the agents' work, correct engineering problems where necessary, and ensure that the deployed system actually accomplishes what we commissioned.
+
+FINAL EXPECTATION
+My objective is that a broker should be able to enter a new deal, generate and distribute the Seller Interview, receive the completed document, obtain a professionally designed CIM, make revisions, approve the finished document, generate listing content, and complete the administrative handoff through one intuitive platform.
+
+The broker should not have to understand AI models, prompts, agent orchestration, PowerPoint generation, or any of the underlying technology.
+
+The system should handle those processes automatically while providing clear status updates and opportunities for broker review and approval.
