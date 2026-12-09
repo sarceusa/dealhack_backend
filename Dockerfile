@@ -11,3 +11,13 @@ USER appuser
 WORKDIR /app/backend
 EXPOSE 8000
 CMD ["gunicorn", "config.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--access-logfile", "-"]
+
+# Install Word/PPTX-to-PDF conversion and PDF preview utilities
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    libreoffice-impress \
+    libreoffice-writer \
+    poppler-utils \
+    fonts-liberation \
+    fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
