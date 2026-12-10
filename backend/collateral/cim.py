@@ -207,6 +207,14 @@ def request_revision(deal, instruction, user, category=None):
     return item
 
 
+def revision_error(item):
+    """Why a revision request was not applied (the error of its job)."""
+    from operations.models import Job
+
+    job = Job.objects.filter(idempotency_key=f'cim-revision:{item.id}').first()
+    return (job.error if job and job.error else 'the AI step could not run').rstrip('.')
+
+
 @handler('cim_revision')
 def revise(job):
     """Targeted change: only the page the instruction refers to is rewritten (OM-08)."""
@@ -221,11 +229,12 @@ def revise(job):
     try:
         text = ai_complete('cim_revision', prompt, deal=deal, job=job, agent='editor', confidential=True,
                            validate=validate_revision)
-    except AiBlocked as exc:
+        result = json.loads(text)
+        if not 1 <= result['page'] <= len(pages):
+            raise AiBlocked('the revision referred to a page that does not exist')
+    except AiBlocked as exc:  # not applied: shown as such, and the broker can send the request again
+        ReviewItem.objects.filter(id=item.id).update(status=ReviewItem.Status.REJECTED)
         raise JobBlocked(str(exc))
-    result = json.loads(text)
-    if not 1 <= result['page'] <= len(pages):
-        raise JobBlocked('The revision referred to a page that does not exist')
     pages[result['page'] - 1]['body'] = result['body']
     new = save_pages(deal, [{'title': p['title'], 'body': p['body']} for p in pages], None,
                      notes=f'Revision: {item.message[:200]}', design=design_of(cim))

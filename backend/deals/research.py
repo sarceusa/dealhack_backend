@@ -1,8 +1,10 @@
 """Research & context (prototype G1.6.2 step7Research / researchSummary / addResearchFinding / researchReviewed).
 
-No research service is connected: findings come only from sources the broker enters (a URL or an uploaded document,
-with a retrieval date) and from records already on file. Nothing is shown as researched unless a source is on file.
-A review is bound to a fingerprint of the research inputs, so a later change makes it stale.
+Findings come from the automatic research when the deal is created (deals.auto_research: the company website and an
+industry web search, each finding with its source page and the words it quotes) and from sources the broker enters (a
+URL or an uploaded document, with a retrieval date). Every finding starts unverified until the broker checks it.
+Nothing is shown as researched unless a source is on file. A review is bound to a fingerprint of the research
+inputs, so a later change makes it stale.
 """
 import hashlib
 import json
@@ -59,34 +61,46 @@ def internal_evidence(deal):
     return evidence
 
 
-def topic_status(findings, internal):
+def topic_status(findings, internal, connected=False):
     if any(f['verified'] for f in findings):
         return 'Verified by broker', 'good'
     if findings:
         return 'Sourced, awaiting verification', 'amber'
     if internal:
         return 'Internal evidence only, external research pending', 'info'
+    if connected:
+        return 'Pending: research found nothing on this; add findings by hand', 'muted'
     return 'Pending: no research service connected, manual research required', 'muted'
 
 
 def serialize_item(item):
-    return {'_id': str(item.id), 'topic': item.topic, 'finding': item.statement,
+    """added_by None: a finding of the automatic research (deals.auto_research)."""
+    return {'_id': str(item.id), 'topic': item.topic, 'finding': item.statement, 'quote': item.quote or '',
             'source': item.source_url or (item.source_file.original_name if item.source_file else ''),
             'sourceFileId': str(item.source_file_id) if item.source_file_id else None,
             'retrievedAt': item.retrieved_at.date().isoformat() if item.retrieved_at else '',
             'verified': bool(item.verified_at),
             'status': 'Verified by broker' if item.verified_at else 'Unverified',
             'verifiedBy': (item.verified_by.full_name or item.verified_by.email) if item.verified_by else None,
-            'by': (item.added_by.full_name or item.added_by.email) if item.added_by else None}
+            'by': (item.added_by.full_name or item.added_by.email) if item.added_by else 'AI research'}
+
+
+def auto_status(deal):
+    """What the automatic research did for this deal (Deal.auto_research), for the Research & context page."""
+    from .auto_research import enabled
+
+    record = deal.auto_research or {}
+    return {'enabled': enabled(), 'website': record.get('website'), 'industry': record.get('industry')}
 
 
 def summary(deal):
     items = [serialize_item(i) for i in deal.research_items.select_related('source_file', 'verified_by', 'added_by').order_by('created_at')]
     internal = internal_evidence(deal)
+    auto = auto_status(deal)
     topics = []
     for key, label in TOPICS:
         findings = [i for i in items if i['topic'] == key]
-        status, tone = topic_status(findings, internal[key])
+        status, tone = topic_status(findings, internal[key], connected=auto['enabled'])
         topics.append({'key': key, 'label': label, 'findings': findings, 'internal': internal[key], 'status': status,
                        'tone': tone, 'pending': status.startswith('Pending')})
     current = research_hash(deal)
@@ -95,7 +109,7 @@ def summary(deal):
         reviewed = {'at': deal.research_reviewed_at.isoformat(), 'current': deal.research_reviewed_hash == current,
                     'by': (deal.research_reviewed_by.full_name or deal.research_reviewed_by.email) if deal.research_reviewed_by else None}
     return {'topics': topics, 'reviewed': reviewed, 'verified': sum(1 for i in items if i['verified']), 'total': len(items),
-            'pending': [t['label'] for t in topics if t['pending']]}
+            'pending': [t['label'] for t in topics if t['pending']], 'auto': auto}
 
 
 def add_finding(deal, data, user):

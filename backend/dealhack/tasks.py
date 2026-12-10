@@ -12,8 +12,8 @@ from operations.models import Job
 # A running job whose worker has not finished within this time is treated as stalled.
 STALE_AFTER = timedelta(minutes=15)
 HANDLERS = {}
-# Kinds too slow to run inside a web request (seconds to minutes).
-SLOW_KINDS = {'cim_render'}
+# Kinds too slow to run inside a web request (seconds to minutes: rendering, AI calls that wait out rate limits).
+SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring'}
 
 
 class JobBlocked(Exception):
@@ -37,7 +37,10 @@ def enqueue(job):
         if job.kind in SLOW_KINDS and getattr(settings, 'JOBS_INLINE_BACKGROUND', False):
             transaction.on_commit(lambda: _start_thread(str(job.id)))
             return 'background'
-        return run_job.run(str(job.id))
+        from operations.ai import quick_calls
+
+        with quick_calls():  # inside the web request: AI calls never wait out a rate limit (the server would time out)
+            return run_job.run(str(job.id))
     transaction.on_commit(lambda: run_job.delay(str(job.id)))
     return 'queued'
 
@@ -115,5 +118,5 @@ def run_job(self, job_id):
 def register_handlers():
     """Import modules that register handlers (called from AppConfig.ready)."""
     from collateral import cim  # noqa: F401
-    from interviews import tailoring  # noqa: F401
+    from interviews import prefill, tailoring  # noqa: F401
     from operations import email  # noqa: F401

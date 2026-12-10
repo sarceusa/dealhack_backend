@@ -1,13 +1,40 @@
 """Legacy questionnaire parsing: questions kept, past-seller answers dropped (synthetic Word files only)."""
+import importlib
 import shutil
 import tempfile
 from pathlib import Path
 
 import docx
+from django.apps import apps
 from docx.shared import Pt
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from interviews.library import looks_like_answer, parse_legacy_docx
+from interviews.models import QuestionTemplate
+
+HEAD = 'Do you utilize third contractors for any of your work (i.e., SEO, PPC management,'
+TAIL = 'Content Development, fulfillment, inventory management, etc.)'
+
+
+class StoredSplitQuestionTest(TestCase):
+    """Libraries imported before the parser joined a bracket closed on the next line (data migration 0005)."""
+
+    def library(self, *prompts, key='ecommerce'):
+        for position, prompt in enumerate(prompts):
+            QuestionTemplate.objects.create(industry_key=key, section_title='Operations', position=position, prompt=prompt)
+
+    def join(self):
+        importlib.import_module('interviews.migrations.0005_join_split_templates').join_split_templates(apps, None)
+        return list(QuestionTemplate.objects.filter(industry_key='ecommerce').values_list('prompt', flat=True))
+
+    def test_a_question_stored_in_two_parts_becomes_one(self):
+        self.library('Describe your supply chain.', HEAD, TAIL, 'How many employees (full and part time) do you have?')
+        self.assertEqual(self.join(), ['Describe your supply chain.', f'{HEAD} {TAIL}',
+                                       'How many employees (full and part time) do you have?'])
+
+    def test_parts_of_a_question_the_library_already_holds_whole_are_removed(self):
+        self.library(f'{HEAD} {TAIL}', HEAD, TAIL)
+        self.assertEqual(self.join(), [f'{HEAD} {TAIL}'])
 
 
 class LegacyParserTest(SimpleTestCase):
@@ -105,6 +132,17 @@ class LegacyParserTest(SimpleTestCase):
         ])
         self.assertEqual(prompts, ['Any IT vendor agreements related to {a} shopping cart, {b} website hosting or {c} any '
                                    'other outside vendor written agreements', 'Age of Business?', 'eCommerce platform used'])
+
+    def test_bracket_closed_on_the_next_paragraph_is_joined(self):
+        prompts, _ = self.prompts([
+            ('bold', 'Do you utilize third contractors for any of your work (i.e., SEO, PPC management,'),
+            ('bold', 'Content Development, fulfillment, inventory management, etc.)'),
+            ('bold', 'Do you have any proprietary products (formulas, designs)?'),
+            ('bold', 'Describe your supply chain.'),
+        ])
+        self.assertEqual(prompts, ['Do you utilize third contractors for any of your work (i.e., SEO, PPC management, '
+                                   'Content Development, fulfillment, inventory management, etc.)',
+                                   'Do you have any proprietary products (formulas, designs)?', 'Describe your supply chain.'])
 
     def test_competitor_name_left_in_template_is_dropped(self):
         prompts, skipped = self.prompts([

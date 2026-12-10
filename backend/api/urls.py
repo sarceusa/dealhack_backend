@@ -22,6 +22,7 @@ urlpatterns = [
     path('deals/<uuid:deal_id>/interview', interview_views.interview_save),
     path('deals/<uuid:deal_id>/interview/approve', interview_views.interview_approve),
     path('deals/<uuid:deal_id>/interview/regenerate', views.interview_regenerate),
+    path('deals/<uuid:deal_id>/interview/ai', interview_views.interview_ai),
     path('deals/<uuid:deal_id>/interview/versions', interview_views.interview_versions),
     path('deals/<uuid:deal_id>/interview/versions/<int:number>', interview_views.interview_version),
     path('deals/<uuid:deal_id>/interview/versions/<int:number>/restore', interview_views.interview_restore),

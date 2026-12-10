@@ -1,6 +1,6 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from interviews.models import Interview, InterviewSuggestion, InterviewVersion, QuestionTemplate
+from interviews.models import Interview, InterviewSuggestion, InterviewVersion, Question, QuestionTemplate
 from interviews.services import generate_initial
 
 from .testing import ApiTestBase
@@ -17,7 +17,8 @@ class InterviewGenerationTest(ApiTestBase):
         self.assertTrue(any(q['section'] == 'Company-Specific Questions' for q in interview['questions']))
         prefilled = [q for q in interview['questions'] if q['answerState'] == 'prefilled']
         self.assertTrue(any(q['answer'] == 'acme.test' for q in prefilled))
-        self.assertTrue(any(q['answer'] == 'Ann Owner' for q in prefilled))
+        self.assertTrue(any(q['answer'] == 'Sells supplies online' for q in prefilled))
+        self.assertFalse(any(q['answer'] == 'Ann Owner' for q in interview['questions']))  # never guessed
         self.assertEqual(interview['progress']['complete'], 0)  # prefilled is not confirmed
 
     def test_library_used_when_imported(self):
@@ -104,6 +105,50 @@ class InterviewEditorTest(ApiTestBase):
         self.assertEqual(imported.status_code, 200, imported.content)
         after = [(q['section'], q['text'], q['answer']) for q in imported.json()['deal']['interview']['questions']]
         self.assertEqual(after, original)
+
+    def workbook_with(self, changes):
+        """The downloaded workbook with some Seller Response cells replaced: {question keyword: new cell text}."""
+        import io
+
+        from docx import Document
+
+        document = Document(io.BytesIO(self.client.get(f'{self.url}/interview.docx').content))
+        for table in document.tables:
+            for row in table.rows:
+                for keyword, value in changes.items():
+                    if keyword in row.cells[0].text.lower():
+                        row.cells[1].text = value
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return SimpleUploadedFile('interview.docx', buffer.getvalue())
+
+    def import_workbook(self, upload):
+        response = self.client.post(f'{self.url}/interview/import', {'file': upload}, **self.csrf())
+        self.assertEqual(response.status_code, 200, response.content)
+        return {q.prompt: q for q in Interview.objects.get(id=self.deal['interview']['_id']).questions.all()}
+
+    def test_word_import_keeps_each_questions_identity_and_state(self):
+        interview = Interview.objects.get(id=self.deal['interview']['_id'])
+        before = {q.prompt: q for q in interview.questions.all()}
+        legal = next(q for p, q in before.items() if 'legal name' in p.lower())
+        staff = next(q for p, q in before.items() if 'employees' in p.lower())
+        Question.objects.filter(id=legal.id).update(answer='Acme LLC', answer_state='confirmed', prefill_source='Broker edit')
+        Question.objects.filter(id=staff.id).update(answer_state='not_applicable', na_reason='No employees')
+        after = self.import_workbook(self.workbook_with({}))
+        self.assertEqual({q.id for q in after.values()}, {q.id for q in before.values()})  # not recreated
+        self.assertEqual((after[legal.prompt].answer, after[legal.prompt].answer_state), ('Acme LLC', 'confirmed'))
+        self.assertEqual((after[staff.prompt].answer_state, after[staff.prompt].na_reason), ('not_applicable', 'No employees'))
+        domains = next(q for p, q in after.items() if 'domains' in p.lower())
+        self.assertTrue(domains.prefill_source.startswith('From intake'))  # an unchanged answer keeps its source
+
+    def test_word_import_records_changed_answers_and_new_na(self):
+        after = self.import_workbook(self.workbook_with({'legal name': 'Acme Supplies LLC, 1 Main St',
+                                                         'employees': 'N/A - The owner runs it alone'}))
+        legal = next(q for p, q in after.items() if 'legal name' in p.lower())
+        staff = next(q for p, q in after.items() if 'employees' in p.lower())
+        self.assertEqual((legal.answer, legal.answer_state, legal.prefill_source),
+                         ('Acme Supplies LLC, 1 Main St', 'prefilled', 'Broker edit'))
+        self.assertEqual((staff.answer_state, staff.na_reason), ('not_applicable', 'The owner runs it alone'))
 
     def test_import_rejects_non_docx(self):
         upload = SimpleUploadedFile('x.docx', b'not a word file')

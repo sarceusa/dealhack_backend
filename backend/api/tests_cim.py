@@ -1,6 +1,9 @@
+import io
+import urllib.error
 from unittest import mock, skipUnless
 
 from django.db import DatabaseError, transaction
+from django.test import override_settings
 from django.utils import timezone
 
 from collateral.models import CimVersion, ReviewItem
@@ -121,6 +124,24 @@ class CimFlowTest(CimTestBase):
         self.assertEqual(cim['pages'][0]['body'], PAGES[0]['body'])  # untouched page
         self.assertEqual(cim['revisionRequests'][0]['status'], 'fixed')
         self.assertEqual(self.send('post', f'{self.url}/cim/revisions', {'instruction': 'no'}).status_code, 400)
+
+    @override_settings(AI_PROVIDERS_ENABLED=['groq'], GROQ_API_KEY='test-key', GROQ_MODEL='',
+                       GROQ_API_BASE='https://api.groq.test/openai/v1')
+    def test_revision_the_ai_could_not_apply_says_why_without_waiting_inside_the_request(self):
+        self.make_ready()
+        self.save_pages()
+
+        def rate_limited(request, timeout):
+            raise urllib.error.HTTPError(request.full_url, 429, 'busy', {'retry-after': '60'}, io.BytesIO(b'{}'))
+
+        with mock.patch('operations.ai.urllib.request.urlopen', rate_limited), mock.patch('operations.ai.time.sleep') as sleep:
+            response = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'On page 2 mention the 2025 margin'})
+        sleep.assert_not_called()
+        self.assertEqual(response.status_code, 409)  # an error keeps the request in the broker's queue for another try
+        self.assertIn('Revision not applied', response.json()['error'])
+        self.assertIn('rate limit', response.json()['error'])
+        cim = self.client.get(self.url).json()['deal']['cim']
+        self.assertEqual((cim['number'], cim['revisionRequests'][0]['status']), (1, 'rejected'))
 
 
 class CimRebuildTest(CimTestBase):

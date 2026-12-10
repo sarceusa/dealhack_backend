@@ -41,6 +41,8 @@ def cim_revision(request, deal_id):
     item = call(cim_service.request_revision, deal, data.get('instruction'), request.user, data.get('category'))
     audit(request, 'cim.revision_requested', deal, {'review_item': str(item.id), 'category': item.category})
     item.refresh_from_db()
+    if item.status == 'rejected':  # an error keeps the request in the broker's queue, to send again later
+        raise ApiError(f'Revision not applied: {cim_service.revision_error(item)}.', status=409)
     notice = 'Revision applied as a new version.' if item.status == 'fixed' else 'Revision request recorded.'
     return deal_response(deal, notice=notice)
 

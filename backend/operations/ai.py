@@ -5,23 +5,78 @@ data's sensitivity and meets the task's measured score, refuses to exceed a deal
 cached output, escalates to a stronger tier when a result fails validation, and writes one AiCall row
 per attempt. Providers are adapters; "mock" runs locally for development and tests.
 """
+import contextvars
 import hashlib
 import json
+import re
+import time
+import urllib.error
 import urllib.request
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.conf import settings
 from django.db.models import Sum
+from django.utils import timezone
 
 from dealhack.services.model_policy import NoCompliantModel, choose_model
 
-from .models import AiCacheEntry, AiCall, AiModel
+from .models import AiCacheEntry, AiCall, AiModel, Job
 
 TIER_ORDER = ['local', 'free', 'economy', 'premium']
 
 
 class AiBlocked(Exception):
     """No compliant model, budget exhausted, or every attempt failed. Never silently degrade quality."""
+
+
+class AiRejected(AiBlocked):
+    """Every attempt returned a reply that could not be used (invalid or cut off, a provider or network error).
+    Unlike a rate limit or a set-up problem, a smaller request may succeed."""
+
+
+class TruncatedReply(RuntimeError):
+    """The model stopped at the token limit: the same request would be cut off again."""
+
+
+_QUICK = contextvars.ContextVar('ai_quick_calls', default=False)
+_JOB = contextvars.ContextVar('ai_job', default=None)  # the job an AI call runs for (signs of life while waiting)
+
+
+def _alive(job):
+    """A running job's sign of life (Job.updated_at). The editor treats a job without one for a few minutes as
+    stopped, so a sign is recorded before every attempt and every rate-limit wait (at most ~2 minutes apart)."""
+    if job is not None:
+        Job.objects.filter(id=job.id).update(updated_at=timezone.now())
+
+
+@contextmanager
+def quick_calls():
+    """Inside a web request: a rate limit blocks at once instead of being waited out, and an unusable reply is not
+    tried again, so the request ends well within the server's timeout. Background jobs wait and retry."""
+    token = _QUICK.set(True)
+    try:
+        yield
+    finally:
+        _QUICK.reset(token)
+
+
+def extract_json(text):
+    """The JSON object or array in a model reply. Tolerates ```json fences and a short preamble or epilogue;
+    raises ValueError when there is no JSON."""
+    cleaned = (text or '').strip()
+    fenced = re.search(r'```(?:json)?\s*(.*?)```', cleaned, re.S)
+    if fenced:
+        cleaned = fenced.group(1).strip()
+    try:
+        return json.loads(cleaned)
+    except ValueError:
+        pass
+    starts = [i for i in (cleaned.find('{'), cleaned.find('[')) if i >= 0]
+    end = max(cleaned.rfind('}'), cleaned.rfind(']'))
+    if not starts or end <= min(starts):
+        raise ValueError('the reply contains no JSON')
+    return json.loads(cleaned[min(starts):end + 1])
 
 
 # ---- providers ---------------------------------------------------------------------------------
@@ -39,10 +94,16 @@ class MockProvider:
                 'Which customer, supplier or platform relationships would a buyer most need to keep after closing?',
                 'What would you invest in first if you were staying for another three years?',
             ])
+        elif task_type == 'interview_prefill':
+            text = json.dumps({'answers': []})  # never invents seller answers, not even in development
         elif task_type == 'cim_revision':
             data = json.loads(prompt.split('\n', 1)[1])
             text = json.dumps({'page': data['page'],
                                'body': f"{data['body']}\n\n[Mock revision applied: {data['instruction']}]"})
+        elif task_type == 'research_website':
+            text = json.dumps({'findings': [], 'topics': []})  # never invents research
+        elif task_type in WEB_SEARCH_TASKS:
+            text = json.dumps({'reply': json.dumps({'findings': []}), 'pages': []})
         else:
             text = f'[mock {task_type}] ' + ' '.join(prompt.split())[:400]
         return text, max(1, len(prompt) // 4), max(1, len(text) // 4)
@@ -66,10 +127,157 @@ class AnthropicProvider:
         return text, usage.get('input_tokens', 0), usage.get('output_tokens', 0)
 
 
-PROVIDERS = {'mock': MockProvider, 'anthropic': AnthropicProvider}
+RATE_LIMITED = ("The free AI plan's rate limit was reached. Try again in a few minutes "
+                "(or tomorrow if today's limit is used up).")
+# Tasks that search the web (Groq's browser search, GPT-OSS models only). Their reply text is a JSON envelope
+# {"reply": the model's text, "pages": [{"url", "text"}]} holding the pages it opened, so quotes can be checked.
+WEB_SEARCH_TASKS = {'research_industry'}
+
+
+def opened_pages(message):
+    """[{url, text}] of the pages a browser-search reply opened. Search result lists carry no page text; a page
+    opened in several parts is joined."""
+    pages = {}
+    for tool in message.get('executed_tools') or []:
+        results = (tool.get('search_results') or {}).get('results') or [] if isinstance(tool, dict) else []
+        for result in results:
+            url, content = str(result.get('url') or ''), str(result.get('content') or '').strip()
+            if url.startswith(('http://', 'https://')) and content:
+                pages[url] = f'{pages[url]}\n{content}' if url in pages else content
+    return [{'url': url, 'text': text} for url, text in pages.items()]
+# Groq's firewall (Cloudflare) refuses Python's default "Python-urllib" user agent with 403 "error code: 1010".
+USER_AGENT = 'DealHack/1.0'
+
+
+def _retry_after(error):
+    """Seconds to wait before retrying a 429/503: Retry-After, else Groq's reset headers ("7.66s", "2m59.5s")."""
+    headers = error.headers or {}
+    for name in ('retry-after', 'x-ratelimit-reset-tokens', 'x-ratelimit-reset-requests'):
+        value = str(headers.get(name) or '').strip()
+        if not value:
+            continue
+        try:
+            seconds = float(value)
+        except ValueError:
+            match = re.fullmatch(r'(?:(\d+)m)?([\d.]+)s', value)
+            if not match:
+                continue
+            seconds = int(match.group(1) or 0) * 60 + float(match.group(2))
+        return min(max(seconds, 1.0), 60.0)
+    return 10.0
+
+
+def _error_detail(error):
+    try:
+        data = json.loads(error.read() or b'{}')
+    except ValueError:
+        return '', ''
+    detail = data.get('error') if isinstance(data, dict) else None
+    if not isinstance(detail, dict):
+        return '', ''
+    return str(detail.get('code') or ''), str(detail.get('message') or '')
+
+
+class OpenAICompatibleProvider:
+    """Chat Completions adapter for OpenAI-compatible APIs (Groq). Every task asks for a JSON object.
+
+    Free-tier limits are small, so in a background job a 429/503 is waited out (Retry-After, at most 60 s, at most 3
+    times) before the call is blocked with a clear message; inside a web request (quick_calls) it blocks at once.
+    Key, model and request-size problems block at once: retrying them cannot help. A reply cut off at the token
+    limit raises TruncatedReply.
+    """
+    MAX_WAITS = 3
+    MAX_TOKENS = {'interview_tailoring': 1200, 'interview_prefill': 3000, 'cim_revision': 3000,
+                  'research_website': 2500, 'research_industry': 3000}
+
+    def complete(self, model, system, prompt, task_type):
+        if not settings.GROQ_API_KEY:
+            raise AiBlocked('GROQ_API_KEY is not configured. Add the Groq API key to the server settings.')
+        name = settings.GROQ_MODEL or model.name
+        web = task_type in WEB_SEARCH_TASKS
+        if web and not name.startswith('openai/gpt-oss'):
+            raise AiBlocked(f'Industry research needs web search, which Groq offers only for its GPT-OSS models; '
+                            f'"{name}" cannot search the web.')
+        payload = {
+            'model': name, 'temperature': 0.2, 'max_tokens': self.MAX_TOKENS.get(task_type, 2000),
+            'response_format': {'type': 'json_object'},
+            'messages': [{'role': 'system', 'content': system or 'You are a careful M&A analyst. Reply with JSON only.'},
+                         {'role': 'user', 'content': prompt}],
+        }
+        if name.startswith('openai/gpt-oss'):
+            # Reasoning tokens count against max_tokens and the per-minute limit; "low" keeps the same answers.
+            payload['reasoning_effort'] = 'low'
+        if web:  # browser search: Groq runs the searches and page visits itself; it does not work with JSON mode
+            del payload['response_format']
+            payload.update(tools=[{'type': 'browser_search'}], tool_choice='required')
+        body = json.dumps(payload).encode()
+        for wait in range(self.MAX_WAITS + 1):
+            request = urllib.request.Request(f'{settings.GROQ_API_BASE}/chat/completions', data=body, method='POST',
+                                             headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}',
+                                                      'Content-Type': 'application/json', 'User-Agent': USER_AGENT})
+            try:
+                with urllib.request.urlopen(request, timeout=150 if web else 60) as response:
+                    data = json.loads(response.read())
+                break
+            except urllib.error.HTTPError as error:
+                if error.code in (429, 503) and wait < self.MAX_WAITS and not _QUICK.get():
+                    _alive(_JOB.get())
+                    time.sleep(_retry_after(error))
+                    continue
+                code, message = _error_detail(error)
+                if error.code in (429, 503):
+                    raise AiBlocked(RATE_LIMITED) from error
+                if error.code == 401:
+                    raise AiBlocked('Groq refused the API key. Check GROQ_API_KEY in the server settings.') from error
+                if error.code == 403:
+                    raise AiBlocked(f'Groq refused the request (HTTP 403{": " + message if message else ""}). '
+                                    'Check that this server may reach Groq (region or firewall).') from error
+                if error.code == 404 or code == 'model_not_found':
+                    raise AiBlocked(f'Groq has no model "{name}". Set GROQ_MODEL to a model listed by '
+                                    '`manage.py ai_check`.') from error
+                if error.code == 413:
+                    raise AiBlocked('The request is larger than the free AI plan allows at once.') from error
+                raise RuntimeError(f'Groq error {error.code}: {message or code or error.reason}') from error
+        choice = (data.get('choices') or [{}])[0]
+        if choice.get('finish_reason') == 'length':
+            raise TruncatedReply('the reply was cut off at the token limit')
+        message = choice.get('message') or {}
+        text = message.get('content') or ''
+        if web:
+            text = json.dumps({'reply': text, 'pages': opened_pages(message)})
+        usage = data.get('usage') or {}
+        return text, usage.get('prompt_tokens', 0), usage.get('completion_tokens', 0)
+
+
+def groq_models():
+    """Model ids the configured Groq key can use (manage.py ai_check)."""
+    request = urllib.request.Request(f'{settings.GROQ_API_BASE}/models',
+                                     headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}', 'User-Agent': USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        data = json.loads(response.read())
+    return sorted(item.get('id', '') for item in data.get('data', []) if item.get('id'))
+
+
+PROVIDERS = {'mock': MockProvider, 'anthropic': AnthropicProvider, 'groq': OpenAICompatibleProvider}
 
 
 # ---- routing -----------------------------------------------------------------------------------
+
+PROVIDER_KEYS = {'groq': 'GROQ_API_KEY', 'anthropic': 'ANTHROPIC_API_KEY'}
+
+
+def integration_status():
+    """{configured, provider, model} for the UI: configured is True only when a real (non-mock) provider is enabled,
+    has its API key and an active approved model row."""
+    for provider in settings.AI_PROVIDERS_ENABLED:
+        if provider == 'mock' or provider not in PROVIDERS or not getattr(settings, PROVIDER_KEYS.get(provider, ''), ''):
+            continue
+        model = AiModel.objects.filter(provider=provider, is_active=True).order_by('created_at').first()
+        if model is not None:
+            name = (settings.GROQ_MODEL or model.name) if provider == 'groq' else model.name
+            return {'configured': True, 'provider': provider, 'model': name}
+    return {'configured': False, 'provider': 'mock' if 'mock' in settings.AI_PROVIDERS_ENABLED else '', 'model': ''}
+
 
 def estimate_cost(model, input_tokens, output_tokens):
     return (model.input_usd_per_mtok * input_tokens + model.output_usd_per_mtok * output_tokens) / Decimal(1_000_000)
@@ -79,8 +287,8 @@ def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens):
     low, high = TIER_ORDER.index(min_tier), TIER_ORDER.index(max_tier)
     rows = []
     for model in AiModel.objects.filter(is_active=True, provider__in=settings.AI_PROVIDERS_ENABLED):
-        if not low <= TIER_ORDER.index(model.tier) <= high:
-            continue
+        if model.provider not in PROVIDERS or not low <= TIER_ORDER.index(model.tier) <= high:
+            continue  # a row for a provider without an adapter can never be called
         score = model.benchmarks.get(task_type, model.benchmarks.get('*'))
         rows.append({
             'model': model, 'approved': True, 'benchmarks': {task_type: score} if score is not None else {},
@@ -104,7 +312,10 @@ def ordered_models(task_type, confidential, min_score, min_tier, max_tier, promp
         pool = [c for c in pool if c is not best]
     if not ordered:
         raise AiBlocked(f'No approved model meets the quality and data-protection rules for "{task_type}"')
-    return ordered
+    # The mock is a development stand-in: when a real model qualifies, never use it (not even as a fallback),
+    # so placeholder text cannot reach a deal's documents.
+    real = [model for model in ordered if model.provider != 'mock']
+    return real or ordered
 
 
 def hard_limit(deal):
@@ -127,7 +338,10 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
     models = ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens)
     organization = deal.organization if deal else None
     errors = []
-    for attempt, model in enumerate(models[:settings.AI_MAX_ATTEMPTS], start=1):
+    plan = models[:settings.AI_MAX_ATTEMPTS]
+    if len(plan) < settings.AI_MAX_ATTEMPTS and not _QUICK.get():
+        plan.append(plan[-1])  # a reply can be unusable by chance: one more try on the strongest model
+    for attempt, model in enumerate(plan, start=1):
         reason = f'attempt {attempt}: tier={model.tier}, cheapest compliant model for {task_type}' + (
             f' after: {errors[-1]}' if errors else '')
         fingerprint = hashlib.sha256('\x1f'.join([task_type, str(model.id), system, prompt]).encode()).hexdigest()
@@ -146,6 +360,9 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
                 raise AiBlocked(f'Deal AI budget of ${limit} would be exceeded; an authorised override is required')
 
         provider = PROVIDERS[model.provider]()
+        truncated = False
+        _alive(job)
+        running_for = _JOB.set(job)
         try:
             text, input_tokens, output_tokens = provider.complete(model, system, prompt, task_type)
             problem = validate(text) if validate else None
@@ -153,6 +370,9 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
             raise
         except Exception as exc:  # provider/network error: record it and escalate
             text, input_tokens, output_tokens, problem = '', prompt_tokens, 0, f'{type(exc).__name__}: {exc}'
+            truncated = isinstance(exc, TruncatedReply)
+        finally:
+            _JOB.reset(running_for)
         AiCall.objects.create(job=job, deal=deal, organization=organization, model=model, agent=agent,
                               task_type=task_type, is_development=is_development, input_tokens=input_tokens,
                               output_tokens=output_tokens, cost_usd=estimate_cost(model, input_tokens, output_tokens),
@@ -163,4 +383,6 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
                     'task_type': task_type, 'model': model, 'output': text})
             return text
         errors.append(problem)
-    raise AiBlocked(f'No acceptable result for "{task_type}" after {len(errors)} attempt(s): {errors[-1] if errors else "none"}')
+        if truncated:
+            break  # the same request would be cut off again; the caller may send a smaller one
+    raise AiRejected(f'No acceptable result for "{task_type}" after {len(errors)} attempt(s): {errors[-1] if errors else "none"}')

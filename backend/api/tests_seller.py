@@ -61,6 +61,13 @@ class SellerFlowTest(ApiTestBase):
     def test_unknown_link(self):
         self.assertEqual(self.seller.get('/api/seller/not-a-real-token').status_code, 404)
 
+    def test_the_seller_pages_get_the_word_files_cover(self):
+        token, _ = self.invite()
+        book = self.seller.get(f'/api/seller/{token}').json()['interview']['workbook']
+        self.assertEqual((book['mark'], book['company']), ('Website Closers®', 'Acme Supplies'))
+        self.assertIn({'label': 'Prepared for', 'value': 'Ann Owner'}, book['details'])
+        self.assertEqual(book['version'], Interview.objects.get().version)
+
     def test_full_seller_completion(self):
         token, _ = self.invite()
         response = self.seller.get(f'/api/seller/{token}')
@@ -158,6 +165,37 @@ class SellerFlowTest(ApiTestBase):
         self.assertEqual(len(questions), len(confirmed['interview']['questions']))
 
         self.assertEqual(self.seller_upload(token, buffer.getvalue()).status_code, 409)  # read-only after submit
+
+    def test_word_upload_confirms_only_suggestions_the_seller_accepted_or_changed(self):
+        import io
+
+        from docx import Document
+
+        from interviews.docx_io import SUGGESTED_LABEL
+        from interviews.models import Question
+
+        for question in Question.objects.filter(interview__deal_id=self.deal['_id'], kind='question', answer_state='open')[:3]:
+            Question.objects.filter(id=question.id).update(answer=f'AI draft {question.position}', answer_state='prefilled',
+                                                           prefill_source='AI draft from: business description')
+        token, _ = self.invite()
+        self.seller.get(f'/api/seller/{token}')
+        document = Document(io.BytesIO(self.seller.get(f'/api/seller/{token}/interview.docx').content))
+        labelled = [row.cells[1] for table in document.tables for row in table.rows[1:]
+                    if row.cells[1].paragraphs[0].text == SUGGESTED_LABEL]
+        self.assertGreaterEqual(len(labelled), 4)
+        accepted, changed = labelled[0], labelled[1]
+        accepted._tc.remove(accepted.paragraphs[0]._p)  # label deleted: the seller accepts the suggestion
+        changed.paragraphs[1].text = 'Corrected by the seller'  # label left, text changed: the seller's own answer
+        document.save(buffer := io.BytesIO())
+
+        response = self.seller_upload(token, buffer.getvalue())  # "I confirm the answers ..." ticked
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.json()['interview']['questions']
+        confirmed = [q['answer'] for q in rows if q['confirmed']]
+        self.assertEqual(len(confirmed), 2)
+        self.assertIn('Corrected by the seller', confirmed)
+        unconfirmed = [q for q in rows if q['answer'] and not q['confirmed'] and not q['notApplicable']]
+        self.assertEqual(len(unconfirmed), len(labelled) - 2)  # left as they were: still to be checked
 
     def test_seller_word_import_rejects_other_files(self):
         token, _ = self.invite()

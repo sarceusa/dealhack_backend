@@ -57,6 +57,9 @@ class Deal(BaseModel):
     research_reviewed_hash = models.CharField(max_length=64, null=True, blank=True)
     research_reviewed_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     research_reviewed_at = models.DateTimeField(null=True, blank=True)
+    # Automatic research when the deal is created (deals.auto_research): {'website': {'site', 'at', 'found'},
+    # 'industry': {'industry', 'topics', 'at', 'found'}, 'topics': [...]}. A part recorded here is not run again.
+    auto_research = models.JSONField(default=dict, blank=True)
     stage = models.CharField(max_length=20, choices=Stage.choices, default=Stage.INTAKE)
 
     class Meta:

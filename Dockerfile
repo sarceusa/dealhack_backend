@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# LibreOffice Impress renders the CIM (PPTX -> PDF); DejaVu fonts keep the layout stable without system fonts.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libreoffice-impress fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+ENV SOFFICE_PATH=/usr/bin/soffice
 WORKDIR /app
 RUN useradd -r -u 10001 -m appuser
 COPY requirements.txt ./
@@ -10,7 +15,9 @@ RUN mkdir -p /app/private_media && chown -R appuser:appuser /app
 USER appuser
 WORKDIR /app/backend
 EXPOSE 8000
-CMD ["gunicorn", "config.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--access-logfile", "-"]
+# Hosted platforms (Railway) set $PORT; migrations run before the web server starts. docker-compose overrides this
+# command for the local web, worker and scheduler services.
+CMD ["sh", "-c", "python manage.py migrate --noinput && exec gunicorn config.wsgi:application -b 0.0.0.0:${PORT:-8000} -w 2 --timeout 180 --access-logfile -"]
 
 # Switch to root to install system packages
 USER root

@@ -1,0 +1,10 @@
+role,brand,name,email,password
+owner,all brands,Margaret Lin,owner@dealhack-demo.example.com,DemoDeals-2026!
+admin,website-closers,Thomas Avery,admin.websiteclosers@dealhack-demo.example.com,DemoDeals-2026!
+admin,sellerforce,Priya Natarajan,admin.sellerforce@dealhack-demo.example.com,DemoDeals-2026!
+admin,dealpipe,Carlos Mendes,admin.dealpipe@dealhack-demo.example.com,DemoDeals-2026!
+broker,website-closers,Daniel Reyes,daniel.reyes@dealhack-demo.example.com,DemoDeals-2026!
+broker,website-closers,Olivia Grant,olivia.grant@dealhack-demo.example.com,DemoDeals-2026!
+broker,sellerforce,Marcus Bell,marcus.bell@dealhack-demo.example.com,DemoDeals-2026!
+broker,dealpipe,Hannah Kowalski,hannah.kowalski@dealhack-demo.example.com,DemoDeals-2026!
+broker,dealpipe,Jamal Wright,jamal.wright@dealhack-demo.example.com,DemoDeals-2026!

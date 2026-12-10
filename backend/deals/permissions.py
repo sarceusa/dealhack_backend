@@ -31,3 +31,14 @@ def can_use_brand(user, organization):
     if user_role(user) == 'owner':
         return True
     return user.memberships.filter(is_active=True, organization=organization).exists()
+
+
+def usable_brands(user):
+    """Active brands this user may create deals in: every active brand for the owner, otherwise the active
+    brands where the user has an active membership (the same rule as can_use_brand)."""
+    from accounts.models import Organization
+
+    brands = Organization.objects.filter(is_active=True)
+    if user_role(user) != 'owner':
+        brands = brands.filter(memberships__user=user, memberships__is_active=True).distinct()
+    return brands.order_by('name')

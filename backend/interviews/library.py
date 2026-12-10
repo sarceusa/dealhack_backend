@@ -83,8 +83,13 @@ def looks_like_answer(text, previous_prompt=''):
 
 
 def _continues(previous, text):
-    """A question broken over two paragraphs: '... life-' + 'time value', '... or {c} any' + 'other outside ...'."""
-    return bool(previous) and (text[:1].islower() or text[:1] == ')') and (
+    """A question broken over two paragraphs: '... life-' + 'time value', '... or {c} any' + 'other outside ...',
+    '... (i.e., SEO, PPC management,' + 'Content Development, ... etc.)' (a bracket closed on the next line)."""
+    if not previous:
+        return False
+    if previous.count('(') > previous.count(')') and text.count(')') > text.count('('):
+        return True
+    return (text[:1].islower() or text[:1] == ')') and (
         previous.endswith((',', '-')) or previous.count('(') > previous.count(')')
         or not previous.endswith(('.', '?', '!', ':')))
 

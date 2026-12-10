@@ -1,0 +1,365 @@
+"""Read a company's public website for research (RES-01): its home page and a few same-site pages.
+
+Only public web addresses are read. The host must resolve to public IP addresses only, and the connection goes to
+the address that was checked, so a DNS change between the check and the connection cannot point it into a private
+network; every redirect is checked again. robots.txt is respected, and every response is limited in time and size.
+Returns plain text per page; nothing is stored here.
+"""
+import http.client
+import ipaddress
+import re
+import socket
+import ssl
+import time
+import zlib
+from html import unescape
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.robotparser import RobotFileParser
+
+AGENT = 'DealHackResearch'
+USER_AGENT = f'Mozilla/5.0 (compatible; {AGENT}/1.0)'
+TIMEOUT = 8  # seconds per network step
+PAGE_SECONDS = 15  # the most one page may take to arrive
+MAX_BYTES = 1_500_000
+MAX_REDIRECTS = 4
+MAX_PAGES = 6  # the home page and up to five more
+PAGE_CHARS = 4000
+TOTAL_CHARS = 14000
+# Same-site pages most likely to describe the business: one per group, best group first (path or link text).
+PRIORITY = (
+    ('about', 'our-story', 'story', 'who-we-are', 'company', 'mission'),
+    ('products', 'product', 'collections', 'collection', 'shop', 'store', 'catalog', 'catalogue', 'services', 'service',
+     'solutions', 'menu'),
+    ('faq', 'faqs', 'how-it-works'),
+    ('shipping', 'delivery', 'returns'),
+    ('wholesale', 'retailers', 'stockists', 'partners', 'pricing'),
+    ('contact', 'locations', 'team'),
+)
+SKIP = re.compile(r'(?:cart|checkout|login|log-in|signin|sign-in|account|register|search|wishlist|privacy|terms'
+                  r'|cookie|/blog/|/news/|/tag/|\.(?:jpe?g|png|gif|webp|svg|pdf|zip|mp4|css|js|xml|json|txt))', re.I)
+SKIPPED_TAGS = {'script', 'style', 'noscript', 'svg', 'template', 'iframe', 'nav', 'footer', 'form', 'button', 'select'}
+BLOCK_TAGS = {'p', 'div', 'section', 'article', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'br', 'tr',
+              'td', 'th', 'dd', 'dt', 'blockquote', 'main', 'aside', 'header', 'table', 'figcaption'}
+VOID_TAGS = {'br', 'img', 'meta', 'link', 'input', 'hr', 'source', 'wbr', 'area', 'base', 'col', 'embed'}
+
+
+class SiteError(Exception):
+    """The website (or one page of it) could not be read; the message says why, in plain words."""
+
+
+# ---- addresses ----------------------------------------------------------------------------------
+
+def normalize(website):
+    """An http(s) URL for what the broker typed ('acme.com/shop' -> 'https://acme.com/shop'). Refuses other schemes,
+    user names in the address and ports other than the web's own (80, 443)."""
+    text = (website or '').strip()
+    if not text:
+        raise SiteError('No website was entered.')
+    if not re.match(r'^[a-z][a-z0-9+.-]*:', text, re.I) or re.match(r'^[^:/]+:\d', text):
+        text = 'https://' + text
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as exc:
+        raise SiteError('The website is not a valid web address.') from exc
+    if parts.scheme.lower() not in ('http', 'https') or not parts.hostname:
+        raise SiteError('The website is not a web address (http or https).')
+    if parts.username or parts.password or port not in (None, 80, 443):
+        raise SiteError('The website address uses a login or an unusual port, so it is not read.')
+    host = parts.hostname.lower()
+    netloc = f'[{host}]' if ':' in host else host
+    if port:
+        netloc += f':{port}'
+    return urlunsplit((parts.scheme.lower(), netloc, parts.path or '/', parts.query, ''))
+
+
+def _resolve(host):
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError) as exc:
+        raise SiteError(f'{host} could not be found.') from exc
+    return [info[4][0] for info in infos]
+
+
+def public_address(host):
+    """The address to connect to, when every address the host resolves to is a public one."""
+    addresses = _resolve(host)
+    if not addresses:
+        raise SiteError(f'{host} could not be found.')
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split('%')[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast:
+            raise SiteError(f'{host} is not a public web address, so it is not read.')
+    return addresses[0]
+
+
+def same_site(host, other):
+    strip = lambda h: (h or '').lower().removeprefix('www.')  # noqa: E731
+    return strip(host) == strip(other)
+
+
+# ---- HTTP ---------------------------------------------------------------------------------------
+
+class _PinnedHTTP(http.client.HTTPConnection):
+    """Connects to a given (checked) address; the request still names the site (Host header)."""
+
+    def __init__(self, host, port, address, **kwargs):
+        super().__init__(host, port, **kwargs)
+        self._address = address
+
+    def connect(self):
+        self.sock = socket.create_connection((self._address, self.port), self.timeout)
+
+
+class _PinnedHTTPS(http.client.HTTPSConnection):
+    """HTTPS to a given (checked) address; the certificate is checked against the site's name."""
+
+    def __init__(self, host, port, address, **kwargs):
+        super().__init__(host, port, **kwargs)
+        self._address = address
+
+    def connect(self):
+        sock = socket.create_connection((self._address, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _request(url, address):
+    """(status, headers with lower-case names, body) of one GET to `address`. Reads at most MAX_BYTES and stops
+    after PAGE_SECONDS. Raises OSError or http.client.HTTPException on network problems."""
+    parts = urlsplit(url)
+    port = parts.port or (443 if parts.scheme == 'https' else 80)
+    path = (parts.path or '/') + (f'?{parts.query}' if parts.query else '')
+    if parts.scheme == 'https':
+        connection = _PinnedHTTPS(parts.hostname, port, address, timeout=TIMEOUT, context=ssl.create_default_context())
+    else:
+        connection = _PinnedHTTP(parts.hostname, port, address, timeout=TIMEOUT)
+    try:
+        connection.request('GET', path, headers={
+            'User-Agent': USER_AGENT, 'Accept': 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5',
+            'Accept-Encoding': 'gzip, identity', 'Accept-Language': 'en'})
+        response = connection.getresponse()
+        deadline, body = time.monotonic() + PAGE_SECONDS, b''
+        while len(body) < MAX_BYTES and time.monotonic() < deadline:
+            chunk = response.read(65536)
+            if not chunk:
+                break
+            body += chunk
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, body[:MAX_BYTES]
+    finally:
+        connection.close()
+
+
+def fetch(url):
+    """(final url, status, headers, body) of a public page, following up to MAX_REDIRECTS redirects, each checked."""
+    for _ in range(MAX_REDIRECTS + 1):
+        url = normalize(url)
+        host = urlsplit(url).hostname
+        address = public_address(host)
+        try:
+            status, headers, body = _request(url, address)
+        except (OSError, http.client.HTTPException) as exc:  # includes timeouts and certificate errors
+            raise SiteError(f'{host} could not be reached ({type(exc).__name__}).') from exc
+        if status in (301, 302, 303, 307, 308) and headers.get('location'):
+            url = urljoin(url, headers['location'])
+            continue
+        return url, status, headers, body
+    raise SiteError('The website redirected too many times.')
+
+
+def decode(headers, body):
+    """Text of a response body: gzip/deflate undone (bounded), charset from the headers or the page, else UTF-8."""
+    encoding = (headers.get('content-encoding') or '').lower()
+    if encoding in ('gzip', 'deflate'):
+        try:
+            body = zlib.decompressobj(47).decompress(body, MAX_BYTES * 3)  # 47: gzip or zlib header
+        except zlib.error as exc:
+            raise SiteError('A page could not be decoded.') from exc
+    charset = re.search(r'charset=["\']?([\w-]+)', headers.get('content-type') or '', re.I) or \
+        re.search(rb'<meta[^>]+charset=["\']?([\w-]+)', body[:4096], re.I)
+    name = charset.group(1) if charset else 'utf-8'
+    name = name.decode('ascii', 'ignore') if isinstance(name, bytes) else name
+    try:
+        return body.decode(name, errors='replace')
+    except LookupError:
+        return body.decode('utf-8', errors='replace')
+
+
+def get_page(url):
+    """(final url, html) of a web page; SiteError for error answers and files that are not web pages."""
+    final, status, headers, body = fetch(url)
+    if status >= 400:
+        raise SiteError(f'The website answered HTTP {status}.')
+    kind = (headers.get('content-type') or 'text/html').split(';')[0].strip().lower()
+    if kind not in ('text/html', 'application/xhtml+xml', 'text/plain'):
+        raise SiteError(f'{final} is not a web page ({kind}).')
+    return final, decode(headers, body)
+
+
+# ---- robots.txt ---------------------------------------------------------------------------------
+
+def robots_for(url):
+    """The site's robots.txt rules: None when it has none (a 4xx answer allows everything). A server error allows
+    nothing (RFC 9309): SiteError. Network problems raise SiteError too."""
+    _final, status, headers, body = fetch(urljoin(url, '/robots.txt'))
+    if 400 <= status < 500:
+        return None
+    if status >= 500:
+        raise SiteError('The website answered with a server error, so it was not read.')
+    rules = RobotFileParser()
+    rules.parse(decode(headers, body).splitlines())
+    return rules
+
+
+def allowed(rules, url):
+    return rules is None or rules.can_fetch(AGENT, url)
+
+
+# ---- page text ----------------------------------------------------------------------------------
+
+class _Reader(HTMLParser):
+    """Title, meta description, visible text lines and links of a page (menus' links count, their text does not)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title, self.description, self.lines, self.links = '', '', [], []
+        self._skip, self._in_title, self._line, self._link = 0, False, [], None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'meta' and (attrs.get('name') or attrs.get('property') or '').lower() in (
+                'description', 'og:description') and not self.description:
+            self.description = ' '.join(unescape(attrs.get('content') or '').split())
+        if tag == 'a' and attrs.get('href'):
+            self._link = [attrs['href'], []]
+        if tag == 'title':
+            self._in_title = True
+        if tag in SKIPPED_TAGS and tag not in VOID_TAGS:
+            self._skip += 1
+        if tag in BLOCK_TAGS:
+            self._break()
+
+    def handle_endtag(self, tag):
+        if tag == 'a' and self._link:
+            self.links.append((self._link[0], ' '.join(' '.join(self._link[1]).split())))
+            self._link = None
+        if tag == 'title':
+            self._in_title = False
+        if tag in SKIPPED_TAGS and self._skip:
+            self._skip -= 1
+        if tag in BLOCK_TAGS:
+            self._break()
+
+    def handle_data(self, data):
+        if self._link is not None:
+            self._link[1].append(data)
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self._line.append(data)
+
+    def _break(self):
+        line = ' '.join(' '.join(self._line).split())
+        if line:
+            self.lines.append(line)
+        self._line = []
+
+    def close(self):
+        super().close()
+        self._break()
+
+
+def extract(html, base_url):
+    """(title, text, links [(absolute url, link text)]): text has one line per block, repeated lines once."""
+    reader = _Reader()
+    try:
+        reader.feed(html)
+        reader.close()
+    except Exception:  # broken markup: keep what was read
+        reader._break()
+    seen, lines = set(), []
+    for line in ([reader.description] if reader.description else []) + reader.lines:
+        key = line.lower()
+        if len(line) > 2 and key not in seen:
+            seen.add(key)
+            lines.append(line)
+    links = []
+    for href, text in reader.links:
+        absolute = urljoin(base_url, href.strip())
+        if absolute.split('#')[0] != base_url.split('#')[0]:
+            links.append((absolute.split('#')[0], text))
+    return ' '.join(reader.title.split()), '\n'.join(lines), links
+
+
+def trim(text, limit):
+    if len(text) <= limit:
+        return text
+    cut = text[:limit - 2].rsplit(' ', 1)[0]
+    return cut + ' …'
+
+
+def choose(links, host):
+    """Up to MAX_PAGES - 1 same-site links, one per PRIORITY group, best group first."""
+    candidates, seen = [], set()
+    for url, text in links:
+        parts = urlsplit(url)
+        key = (parts.path.rstrip('/') or '/').lower()
+        if parts.scheme not in ('http', 'https') or not same_site(parts.hostname, host) or key in seen \
+                or key == '/' or SKIP.search(parts.path) or parts.query:
+            continue
+        seen.add(key)
+        candidates.append((url, f'{key} {text}'.lower()))
+    chosen = []
+    for words in PRIORITY:
+        for url, haystack in candidates:
+            if url not in chosen and any(f' {_words(word)} ' in f' {_words(haystack)} ' for word in words):
+                chosen.append(url)
+                break
+    return chosen[:MAX_PAGES - 1]
+
+
+def _words(text):
+    """'/Our-Story_2' -> 'our story 2': PRIORITY entries match whole words ('story' is not in 'history')."""
+    return ' '.join(re.findall(r'[a-z0-9]+', text.lower()))
+
+
+def read_site(website):
+    """{'pages': [{'url', 'title', 'text'}], 'error': ''}: the home page first, then same-site pages chosen by
+    PRIORITY. `error` says why nothing could be read (pages is then empty)."""
+    try:
+        home = normalize(website)
+        public_address(urlsplit(home).hostname)  # a clear reason for private or unknown hosts, before any request
+        rules = robots_for(home)
+        if not allowed(rules, home):
+            raise SiteError('The website does not allow automated reading (robots.txt).')
+        final, html = get_page(home)
+        host = urlsplit(final).hostname
+        if not same_site(host, urlsplit(home).hostname):
+            rules = robots_for(final)
+            if not allowed(rules, final):
+                raise SiteError('The website does not allow automated reading (robots.txt).')
+    except SiteError as exc:
+        return {'pages': [], 'error': str(exc)}
+    title, text, links = extract(html, final)
+    pages = [{'url': final, 'title': title, 'text': text}] if text else []
+    for url in choose(links, host):
+        if not allowed(rules, url):
+            continue
+        try:
+            got, html = get_page(url)
+        except SiteError:
+            continue
+        title, text, _ = extract(html, got)
+        if text and same_site(urlsplit(got).hostname, host) and all(p['url'] != got for p in pages):
+            pages.append({'url': got, 'title': title, 'text': text})
+    room = TOTAL_CHARS
+    for item in pages:
+        limit = min(PAGE_CHARS, room)
+        item['text'] = trim(item['text'], limit) if limit > 200 else ''
+        room -= len(item['text'])
+    pages = [p for p in pages if p['text']]
+    if not pages:
+        return {'pages': [], 'error': 'The website has little readable text (it may need a browser to show it).'}
+    return {'pages': pages, 'error': ''}

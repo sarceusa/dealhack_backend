@@ -3,8 +3,9 @@ from django.conf import settings
 
 from collateral.package import RENEWAL_OPTIONS, launch_states, package_check, reservation_history
 from deals.financials import current_review, review_rows, serialize_review
-from deals.permissions import user_role
+from deals.permissions import usable_brands, user_role
 from deals.validity import progress, validity
+from operations.ai import integration_status
 
 # First-call material is stored as text/link rows in deals_stored_file; original_name says which part it is.
 FIRST_CALL_PARTS = {
@@ -24,16 +25,13 @@ def money(value):
 
 
 def brand_options(user):
-    from accounts.models import Organization
-
-    if user_role(user) == 'owner':
-        return list(Organization.objects.filter(is_active=True).order_by('name').values_list('name', flat=True))
-    return sorted({m.organization.name for m in user.memberships.filter(is_active=True, organization__is_active=True)
-                   .select_related('organization')})
+    return list(usable_brands(user).values_list('name', flat=True))
 
 
 def serialize_user(user):
-    membership = user.memberships.filter(is_active=True).select_related('organization').order_by('created_at').first()
+    # Only active memberships of active brands count, so `brand` is always one of `brandOptions` (or empty).
+    memberships = user.memberships.filter(is_active=True, organization__is_active=True).select_related('organization')
+    membership = memberships.order_by('created_at').first()
     return {
         '_id': str(user.id),
         'id': str(user.id),
@@ -41,13 +39,15 @@ def serialize_user(user):
         'email': user.email,
         'role': user_role(user),
         'brand': membership.organization.name if membership else '',
-        'brands': [m.organization.name for m in user.memberships.filter(is_active=True).select_related('organization')],
+        'brands': [m.organization.name for m in memberships],
         # Brands this user may create deals in (the owner: every active brand).
         'brandOptions': brand_options(user),
         'mfaEnabled': user.mfa_enabled,
         'mfaSetupRequired': (not user.mfa_enabled) and user_role(user) in settings.MFA_REQUIRED_ROLES,
         'timezone': user.timezone,
         'notifyPref': user.notify_pref,
+        # What the screens may promise: real AI drafting only when a provider is connected.
+        'integrations': {'ai': integration_status()},
     }
 
 
@@ -74,6 +74,8 @@ def serialize_question(question):
         'section': question.section_title,
         'required': question.is_required,
         'answerState': question.answer_state,
+        # 'From intake: …', 'AI draft from: …', 'Broker edit', 'Seller', …: where a suggested answer came from.
+        'prefillSource': question.prefill_source or '',
         'kind': question.kind,
         'columns': question.columns or [],
         'allowNa': question.allow_na,
@@ -86,7 +88,9 @@ def serialize_suggestion(suggestion):
 
 
 def serialize_interview(interview):
+    from interviews.docx_io import workbook_payload
     from interviews.invites import invite_state
+    from interviews.prefill import editor_state
     from interviews.services import progress
 
     complete, total = progress(interview)
@@ -94,6 +98,8 @@ def serialize_interview(interview):
         '_id': str(interview.id),
         'status': interview.status,
         'version': interview.version,
+        'workbook': workbook_payload(interview),  # the editor's pages look like the Word file
+        'ai': editor_state(interview),
         'questions': [serialize_question(q) for q in interview.questions.all()],
         'suggestions': [serialize_suggestion(s) for s in interview.suggestions.all()],
         'progress': {'complete': complete, 'total': total},

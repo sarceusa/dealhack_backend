@@ -54,7 +54,9 @@ class RegenerateTest(DealTestBase):
         self.assertEqual(r.status_code, 200, r.content)
         self.assertIn('earlier answers kept', r.json()['notice'])
         interview.refresh_from_db()
-        self.assertEqual(interview.version, version + 1)
+        # Regenerate makes one version; the AI job it queues (inline in tests) adds another for its suggestions.
+        self.assertTrue(interview.versions.filter(number=version + 1, snapshot__status='edited').exists())
+        self.assertEqual(interview.version, version + 2)
         self.assertEqual(interview.status, 'edited')
         self.assertTrue(interview.questions.filter(prompt=first.prompt, answer='Kept answer', answer_state='confirmed').exists())
 

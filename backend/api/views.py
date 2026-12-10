@@ -18,7 +18,7 @@ from accounts import mfa
 from accounts.models import Organization
 from dealhack.models import ListingReference
 from deals.models import Deal, StoredFile
-from deals.permissions import can_use_brand, user_role, visible_deals
+from deals.permissions import usable_brands, user_role, visible_deals
 from interviews.services import generate_initial
 from operations.models import AuditEvent
 
@@ -300,6 +300,27 @@ def deal_code(organization):
     return f'{prefix}-{max(numbers, default=0) + 1:04d}'
 
 
+NO_BRAND_ACCESS = ("Your account isn't linked to an active brokerage brand, so you can't create deals. "
+                   'Ask your administrator to restore access.')
+
+
+def brand_for_new_deal(user, brand):
+    """The brand (Organization) a new deal goes into, chosen among the brands this user may use. The error says
+    why a brand is refused: unknown, switched off, or not one of the user's brands (listing the ones they have)."""
+    allowed = usable_brands(user)
+    organization = allowed.filter(name=brand).first()
+    if organization is not None:
+        return organization
+    if not Organization.objects.filter(name=brand).exists():
+        raise ApiError(f'Unknown brokerage brand: {brand}')
+    if not Organization.objects.filter(name=brand, is_active=True).exists():
+        raise ApiError(f'{brand} is switched off and takes no new deals.')
+    names = list(allowed.values_list('name', flat=True))
+    if not names:
+        raise ApiError(NO_BRAND_ACCESS, status=403)
+    raise ApiError(f"Your account can't create deals for {brand}. You can use: {', '.join(names)}.", status=403)
+
+
 @api_view('GET', 'POST')
 def deals(request):
     if request.method == 'GET':
@@ -308,11 +329,7 @@ def deals(request):
 
     data = read_json(request)
     brand = text(data, 'brand', True, 'Brokerage brand')
-    organization = Organization.objects.filter(name=brand, is_active=True).first()
-    if organization is None:
-        raise ApiError(f'Unknown brokerage brand: {brand}')
-    if not can_use_brand(request.user, organization):
-        raise ApiError(f'You are not a member of {brand}', status=403)
+    organization = brand_for_new_deal(request.user, brand)
 
     open_price = bool(data.get('openPrice'))
     asking_price = None if open_price else amount(data.get('askingPrice'), 'Asking price')
@@ -357,8 +374,9 @@ def deals(request):
             deal.id = uuid.uuid4()
             if attempt == 4:
                 raise ApiError('Could not create the deal, please try again', status=409)
-    from interviews.tailoring import schedule
+    from interviews.prefill import schedule
 
+    # After the deal and its first-call notes are committed: company-specific questions and suggested answers.
     schedule(deal.interviews.order_by('-created_at').first())
     deal.refresh_from_db()
     return JsonResponse({'deal': serialize_deal(deal, detail=True)}, status=201)
@@ -451,20 +469,26 @@ def deal_duplicates(request):
 
 @api_view('POST')
 def interview_regenerate(request, deal_id):
+    from interviews.prefill import BUSY, busy, schedule
     from interviews.services import regenerate
 
     deal = get_deal(request, deal_id)
     interview = deal.interviews.order_by('-created_at').first()
     if interview is None:
         raise ApiError('This deal has no interview yet', status=404)
+    if busy(interview):
+        raise ApiError(BUSY, status=409)
     try:
         kept, total = regenerate(interview)
     except ValueError as exc:
         raise ApiError(str(exc), status=409)
     audit(request, 'interview.regenerated', deal, {'kept': kept, 'total': total})
+    job = schedule(interview)
     deal.refresh_from_db()
-    return JsonResponse({'deal': serialize_deal(deal, detail=True),
-                         'notice': f'Interview regenerated: {total} questions, {kept} earlier answers kept.'})
+    notice = f'Interview regenerated: {total} questions, {kept} earlier answers kept.'
+    if job is not None:
+        notice += ' AI suggestions are drafted again from the intake and first-call notes.'
+    return JsonResponse({'deal': serialize_deal(deal, detail=True), 'notice': notice})
 
 
 @api_view('GET')
