@@ -1,9 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 # LibreOffice Impress renders the CIM (PPTX -> PDF); DejaVu fonts keep the layout stable without system fonts.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libreoffice-impress fonts-dejavu-core \
- && rm -rf /var/lib/apt/lists/*
+
 ENV SOFFICE_PATH=/usr/bin/soffice
 WORKDIR /app
 RUN useradd -r -u 10001 -m appuser
