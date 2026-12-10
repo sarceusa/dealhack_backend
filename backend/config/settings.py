@@ -89,7 +89,18 @@ MFA_REQUIRED_ROLES=[x.strip() for x in os.environ.get('MFA_REQUIRED_ROLES','').s
 AI_PROVIDERS_ENABLED=[x.strip() for x in os.environ.get('AI_PROVIDERS_ENABLED','mock').split(',') if x.strip()]
 ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
 AI_TAILOR_INTERVIEWS=os.environ.get('AI_TAILOR_INTERVIEWS','1')=='1'
-AI_MAX_ATTEMPTS=3
+if 'test' in _sys.argv:
+    AI_PROVIDERS_ENABLED=['mock']  # tests never call an external AI service, whatever .env says
+ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
+# Groq (OpenAI-compatible API, free tier). GROQ_MODEL overrides the model name of the approved AiModel row.
+GROQ_API_KEY=os.environ.get('GROQ_API_KEY','')
+GROQ_API_BASE=os.environ.get('GROQ_API_BASE','https://api.groq.com/openai/v1').rstrip('/')
+GROQ_MODEL=os.environ.get('GROQ_MODEL','')
+AI_TAILOR_INTERVIEWS=os.environ.get('AI_TAILOR_INTERVIEWS','1')=='1'
+AI_PREFILL_INTERVIEWS=os.environ.get('AI_PREFILL_INTERVIEWS','1')=='1'
+# Research when a deal is created (company website + industry web search); only with a real AI provider.
+AI_RESEARCH=os.environ.get('AI_RESEARCH','1')=='1'
+AI_MAX_ATTEMPTS=int(os.environ.get('AI_MAX_ATTEMPTS','3'))
 
 # LibreOffice binary used to render PowerPoint to PDF (found on PATH or the default install folder when empty).
 SOFFICE_PATH=os.environ.get('SOFFICE_PATH','')
