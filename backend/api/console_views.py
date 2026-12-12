@@ -7,6 +7,7 @@ import re
 from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from zoneinfo import ZoneInfo, available_timezones
 
 from django.db import transaction
@@ -284,13 +285,17 @@ def serialize_org(org):
                                             payload__has_key='brandChanges').order_by('-created_at').first()
     return {'_id': str(org.id), 'name': org.name, 'slug': org.slug, 'active': org.is_active,
             'adminEmails': (org.email_recipients or {}).get('admin') or [],
+            'ownerEmails': (org.email_recipients or {}).get('owner') or [],
             'representation': {k: normalize_representation(v) for k, v in (rules.get('representation') or {}).items()},
+            'representationBrand': rules.get('representation_brand') or '',
             'domain': rules.get('domain') or '', 'opener': rules.get('opener') or '',
             'channels': rules.get('channels') or list(DEFAULT_CHANNELS),
             'pendingChanges': {'_id': str(pending.id), 'changes': pending.payload['brandChanges'],
                                'createdAt': pending.created_at.isoformat()} if pending else None,
             'calendarSheetId': org.calendar_sheet_id or '', 'calendarTab': org.calendar_tab or '',
             'calendarRules': org.calendar_rules or {}, 'cimTheme': (org.writing_rules or {}).get('cimTheme') or {},
+            'cimNotice': (org.writing_rules or {}).get('cimNotice') or '',
+            'cimAbout': (org.writing_rules or {}).get('cimAbout') or '', 'hasLogo': bool(org.logo_key),
             'budgetRules': org.budget_rules or {}}
 
 
@@ -316,7 +321,21 @@ HEX_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
 DOMAIN_RE = re.compile(r'^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$')
 # Brand rules that change what listings and CIMs say: an administrator's edit waits for the owner's approval.
 # Operational settings (admin emails, calendar) apply at once.
-OWNER_APPROVED = ('representation', 'domain', 'opener', 'channels', 'cimTheme')
+OWNER_APPROVED = ('representation', 'representationBrand', 'domain', 'opener', 'channels', 'cimTheme', 'cimNotice',
+                  'cimAbout')
+# The brand's own CIM pages (Important Notice, About Us): written by the brand, never by the AI.
+BRAND_TEXT_KEYS, MAX_BRAND_TEXT = ('cimNotice', 'cimAbout'), 4000
+
+
+def clean_brand_text(value, label):
+    """Paragraphs kept, spaces inside each paragraph collapsed, at most MAX_BRAND_TEXT characters."""
+    if not isinstance(value, str):
+        raise ApiError(f'{label} must be text')
+    paragraphs = [' '.join(p.split()) for p in re.split(r'\n\s*\n', value.replace('\r\n', '\n'))]
+    text = '\n\n'.join(p for p in paragraphs if p)
+    if len(text) > MAX_BRAND_TEXT:
+        raise ApiError(f'{label} must be at most {MAX_BRAND_TEXT} characters')
+    return text
 
 
 def normalize_representation(value):
@@ -347,15 +366,21 @@ def clean_brand_changes(data):
     from collateral.listings import CHANNELS
 
     changes = {}
-    if 'adminEmails' in data:
-        changes['adminEmails'] = clean_emails(data['adminEmails'])
+    for key in ('adminEmails', 'ownerEmails'):
+        if key in data:
+            changes[key] = clean_emails(data[key])
     if 'representation' in data:
         changes['representation'] = clean_representation(data['representation'])
+    if 'representationBrand' in data:  # the brand line of the Listing Info form, e.g. "WebsiteClosers.com"
+        changes['representationBrand'] = ' '.join(str(data['representationBrand'] or '').split())[:120]
     if 'cimTheme' in data:
         theme = data['cimTheme']
         if not isinstance(theme, dict) or any(not HEX_RE.match(str(v)) for v in theme.values()):
             raise ApiError('CIM theme colours must look like #1A2B3C')
         changes['cimTheme'] = theme
+    for key, label in zip(BRAND_TEXT_KEYS, ('The Important Notice', 'About Us')):
+        if key in data:
+            changes[key] = clean_brand_text(data[key] if data[key] is not None else '', label)
     if 'domain' in data:
         domain = str(data['domain'] or '').strip().lower().removeprefix('https://').removeprefix('http://').strip('/')
         if domain and not DOMAIN_RE.match(domain):
@@ -401,17 +426,20 @@ def clean_calendar_rules(value):
 def apply_brand_changes(org, changes):
     fields = set()
     listing_rules = dict(org.listing_rules or {})
-    for key in ('representation', 'domain', 'opener', 'channels'):
+    for key, stored in (('representation', 'representation'), ('representationBrand', 'representation_brand'),
+                        ('domain', 'domain'), ('opener', 'opener'), ('channels', 'channels')):
         if key in changes:
-            listing_rules[key] = changes[key]
+            listing_rules[stored] = changes[key]
             fields.add('listing_rules')
     org.listing_rules = listing_rules
-    if 'adminEmails' in changes:
-        org.email_recipients = {**(org.email_recipients or {}), 'admin': changes['adminEmails']}
-        fields.add('email_recipients')
-    if 'cimTheme' in changes:
-        org.writing_rules = {**(org.writing_rules or {}), 'cimTheme': changes['cimTheme']}
-        fields.add('writing_rules')
+    for key, role in (('adminEmails', 'admin'), ('ownerEmails', 'owner')):
+        if key in changes:
+            org.email_recipients = {**(org.email_recipients or {}), role: changes[key]}
+            fields.add('email_recipients')
+    for key in ('cimTheme',) + BRAND_TEXT_KEYS:
+        if key in changes:
+            org.writing_rules = {**(org.writing_rules or {}), key: changes[key]}
+            fields.add('writing_rules')
     for key, field in (('calendarSheetId', 'calendar_sheet_id'), ('calendarTab', 'calendar_tab')):
         if key in changes:
             setattr(org, field, changes[key] or None)
@@ -482,8 +510,10 @@ def admin_brand(request, org_id):
     if not changes:
         raise ApiError('Nothing to save')
     owner = user_role(request.user) == 'owner'
-    held = {k: v for k, v in changes.items() if k in OWNER_APPROVED and not owner}
-    now = {k: v for k, v in changes.items() if k not in held}
+    # The settings form sends every field: a brand rule sent unchanged is neither applied nor held for the owner.
+    current = serialize_org(org)
+    held = {k: v for k, v in changes.items() if k in OWNER_APPROVED and not owner and v != current.get(k)}
+    now = {k: v for k, v in changes.items() if k not in OWNER_APPROVED or owner}
     fields = apply_brand_changes(org, now)
     if fields:
         log(request, 'brand.updated', org, 'organization', org.id, {'fields': fields})
@@ -507,6 +537,66 @@ def admin_brand(request, org_id):
         log(request, 'brand.change_proposed', org, 'change_proposal', proposal.id, {'fields': list(held)})
         notice = (('Saved operational settings. ' if now else '') +
                   f'Changes to {labels} wait for the owner\'s approval (Owner → Approvals).')
+    return JsonResponse({'brand': serialize_org(org), 'notice': notice})
+
+
+LOGO_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg'}
+MAX_LOGO_BYTES = 5 * 1024 * 1024
+
+
+@api_view('GET', 'POST', 'DELETE')
+def admin_brand_logo(request, org_id):
+    """The brand's logo on every CIM (cover and footer). Viewing is for the brand's administrators; uploading or
+    removing it is the owner's (it changes what every CIM of the brand shows). The file is checked and saved again
+    without its metadata, under a key that names its content (brands/<org>/logo-<sha>), so a new logo makes the
+    next CIM a new version."""
+    import hashlib
+
+    from django.conf import settings
+    from django.http import FileResponse
+
+    from collateral.images import ImageError, clean_picture
+
+    org = get_org(request, org_id)
+    root = Path(settings.PRIVATE_MEDIA_ROOT)
+    if request.method == 'GET':
+        path = root / org.logo_key if org.logo_key else None
+        if path is None or not path.is_file():
+            raise ApiError('This brand has no logo', status=404)
+        response = FileResponse(open(path, 'rb'), content_type=LOGO_TYPES.get(path.suffix.lower(), 'image/png'))
+        response['Content-Disposition'] = 'inline'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, max-age=300'
+        return response
+    if user_role(request.user) != 'owner':
+        raise ApiError('Only the owner changes a brand\'s logo', status=403)
+    previous = org.logo_key
+    if request.method == 'DELETE':
+        org.logo_key = None
+        action, notice = 'brand.logo_removed', f'{org.name} logo removed. New CIMs show no logo.'
+    else:
+        upload = request.FILES.get('file')
+        if upload is None:
+            raise ApiError('No file was sent')
+        ext = Path(upload.name).suffix.lower()
+        if ext not in LOGO_TYPES or upload.size > MAX_LOGO_BYTES:
+            raise ApiError('The logo must be a .png or .jpg file of at most 5 MB')
+        try:
+            data, _ = clean_picture(upload.read(), ext)
+        except ImageError as exc:
+            raise ApiError(str(exc))
+        key = f'brands/{org.id}/logo-{hashlib.sha256(data).hexdigest()[:16]}{".png" if ext == ".png" else ".jpg"}'
+        (root / key).parent.mkdir(parents=True, exist_ok=True)
+        (root / key).write_bytes(data)
+        org.logo_key = key
+        action, notice = 'brand.logo_set', f'{org.name} logo saved. It shows on the cover and footer of new CIMs.'
+    org.save(update_fields=['logo_key', 'updated_at'])
+    if previous and previous != org.logo_key and previous.startswith(f'brands/{org.id}/'):
+        try:
+            (root / previous).unlink(missing_ok=True)
+        except OSError:  # still open elsewhere (Windows); an unused old logo file is harmless
+            pass
+    log(request, action, org, 'organization', org.id, {'logo': org.logo_key or ''})
     return JsonResponse({'brand': serialize_org(org), 'notice': notice})
 
 

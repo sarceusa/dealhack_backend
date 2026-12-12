@@ -7,6 +7,8 @@ from django.test import Client, TestCase, override_settings
 from accounts.models import Membership, Organization, User
 
 PASSWORD = 'long_random_password_9'
+BRAND_TEXT = {'cimNotice': 'This memorandum is confidential. It is provided for evaluating a possible purchase only.',
+              'cimAbout': 'A business brokerage that represents owners of online and traditional companies.'}
 NEW_DEAL = {
     'companyName': 'Acme Supplies', 'brand': 'Website Closers', 'sellerName': 'Ann Owner',
     'sellerEmail': 'ann@acme.test', 'businessType': 'E-commerce', 'description': 'Sells supplies online',
@@ -23,11 +25,15 @@ class ApiTestBase(TestCase):
             PRIVATE_MEDIA_ROOT=self.media, JOBS_INLINE=True, JOBS_INLINE_BACKGROUND=False, FRONTEND_ORIGIN='http://front.test',
             EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
             CIM_AUTODRAFT=False,  # tests that need the automatic first CIM draft turn it on
+            LISTING_AUTODRAFT=False,  # likewise the automatic first listing draft
         )
         overrides.enable()
         self.addCleanup(overrides.disable)
         self.wc = Organization.objects.get(slug='website-closers')
         self.sf = Organization.objects.get(slug='sellerforce')
+        for org in (self.wc, self.sf):  # a configured brand: its CIM Important Notice and About Us text (owner console)
+            org.writing_rules = {**(org.writing_rules or {}), **BRAND_TEXT}
+            org.save(update_fields=['writing_rules'])
         self.broker = self.make_user('broker@example.com', 'Bea Broker', self.wc, 'broker')
         self.other = self.make_user('other@example.com', 'Oscar Other', self.wc, 'broker')
         self.admin = self.make_user('admin@example.com', 'Ada Admin', self.wc, 'admin')

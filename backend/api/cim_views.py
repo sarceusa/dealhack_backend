@@ -18,12 +18,12 @@ def call(func, *args):
 @api_view('PATCH')
 def cim_save(request, deal_id):
     deal = get_deal(request, deal_id)
-    data = read_json(request)
+    data = read_json(request)  # a 'design' sent by an older page is ignored: the brand's colours apply
     before = cim_service.latest(deal)
-    cim = call(cim_service.save_pages, deal, data.get('pages'), request.user, '', data.get('design'))
+    cim = call(cim_service.save_pages, deal, data.get('pages'), request.user, '')
     if before is not None and cim.id == before.id:
         return deal_response(deal, notice=f'No changes since version {cim.number}; nothing to render again.')
-    audit(request, 'cim.saved', deal, {'version': cim.number, 'design': cim.template_key})
+    audit(request, 'cim.saved', deal, {'version': cim.number})
     state = cim_service.render_state(cim)
     if cim.status == 'ready':
         notice = f'Version {cim.number} saved, rendered to PDF and checked.'
@@ -38,8 +38,11 @@ def cim_save(request, deal_id):
 def cim_revision(request, deal_id):
     deal = get_deal(request, deal_id)
     data = read_json(request)
-    item = call(cim_service.request_revision, deal, data.get('instruction'), request.user, data.get('category'))
-    audit(request, 'cim.revision_requested', deal, {'review_item': str(item.id), 'category': item.category})
+    # {"page": n} revises that page, {"page": null} the whole CIM; with no page field, "page N" in the text picks it.
+    item = call(cim_service.request_revision, deal, data.get('instruction'), request.user, data.get('category'),
+                data.get('page'), 'page' not in data)
+    audit(request, 'cim.revision_requested', deal, {'review_item': str(item.id), 'category': item.category,
+                                                    'page': item.page_number})
     item.refresh_from_db()
     if item.status == 'rejected':  # an error keeps the request in the broker's queue, to send again later
         raise ApiError(f'Revision not applied: {cim_service.revision_error(item)}.', status=409)
@@ -52,7 +55,34 @@ def cim_approve(request, deal_id):
     deal = get_deal(request, deal_id)
     cim = call(cim_service.approve, deal, request.user, readiness_for(deal))
     audit(request, 'cim.approved', deal, {'version': cim.number})
-    return deal_response(deal, notice=f'CIM version {cim.number} approved and locked. Listing content is next.')
+    notice = f'CIM version {cim.number} approved and locked. Listing content is next.'
+    job = _start_listing_draft(deal)
+    if job is not None:
+        from collateral.listing_writer import writer_state
+
+        state = writer_state(deal)['state']
+        if state == 'done':
+            notice += ' The AI wrote a listing draft from it: review it in Step 4.'
+        elif state in ('queued', 'running'):
+            notice += ' The AI is writing the listing draft (Step 4).'
+    return deal_response(deal, notice=notice)
+
+
+def _start_listing_draft(deal):
+    """The first listing draft, written by the AI once the CIM is approved (collateral.listing_writer.autostart).
+    Approval never depends on it: any error is logged and Step 4 stays available to write by hand."""
+    import logging
+
+    from django.db import transaction
+
+    from collateral.listing_writer import autostart
+
+    try:
+        with transaction.atomic():
+            return autostart(deal)
+    except Exception:  # noqa: BLE001 - the approval stands; the writer's own failures are recorded on its job
+        logging.getLogger(__name__).exception('The automatic listing draft could not be started for deal %s', deal.id)
+        return None
 
 
 @api_view('POST')
@@ -69,37 +99,53 @@ def cim_composition(request, deal_id):
 
     deal = get_deal(request, deal_id)
     plan = compose(deal)
-    return JsonResponse({**plan, 'autodraftReady': cim_service.autodraft_ready(deal)})
+    pages = [{k: v for k, v in page.items() if k != 'answers'} for page in plan['pages']]  # the writer's inputs stay inside
+    return JsonResponse({**plan, 'pages': pages, 'autodraftReady': cim_service.autodraft_ready(deal)})
 
 
 @api_view('POST')
 def cim_draft(request, deal_id):
-    """Create the first CIM version from the composition now (the same draft the automatic job makes).
+    """Write the first CIM version now (the same run the automatic draft makes): the AI writer writes the narrative
+    pages from the current interview, verified research and approved financials (collateral.writer), then the version
+    is saved and rendered. The writing runs in the background where the server allows it; the CIM page shows progress.
 
-    With {"rebuild": true} it builds the next version from the current interview and approved financials, for a CIM
-    whose inputs changed (e.g. an approved CIM made out of date by a new financial version). Earlier versions stay.
+    With {"rebuild": true} it writes the next version from the current inputs, for a CIM whose inputs changed (e.g. an
+    approved CIM made out of date by a new financial version). Earlier versions stay.
     """
-    from collateral.composition import compose
+    from collateral import writer
 
     deal = get_deal(request, deal_id)
-    if read_json(request).get('rebuild'):
+    rebuild = bool(read_json(request).get('rebuild'))
+    if writer.writing(deal):
+        raise ApiError('The CIM is being written. Wait until it finishes (this page updates by itself).', status=409)
+    if rebuild:
         if not deal.cim_versions.exists():
             raise ApiError('There is no CIM to rebuild yet; start production instead', status=409)
         if not readiness_for(deal)['canStartCim']:
             raise ApiError('Rebuild needs the submitted Seller Interview and the approved financial review', status=409)
-        pages = [{'title': p['title'], 'body': p['body']} for p in compose(deal)['pages']]
-        cim = call(cim_service.save_pages, deal, pages, request.user, 'Rebuilt from current inputs')
-        audit(request, 'cim.rebuilt', deal, {'version': cim.number, 'pages': len(pages)})
-        return deal_response(deal, notice=f'Version {cim.number} rebuilt from the current interview and financials. Review it, then approve.')
-    if deal.cim_versions.exists():
-        raise ApiError('This deal already has CIM pages; edit them or request a revision instead', status=409)
-    if not readiness_for(deal)['canStartCim']:
-        raise ApiError('The CIM starts once the Seller Interview is submitted and the financial review is approved',
-                       status=409)
-    pages = [{'title': p['title'], 'body': p['body']} for p in compose(deal)['pages']]
-    cim = call(cim_service.save_pages, deal, pages, request.user, 'Draft from the rule-based composition')
-    audit(request, 'cim.drafted', deal, {'version': cim.number, 'pages': len(pages)})
-    return deal_response(deal, notice=f'Version {cim.number} drafted with {len(pages)} pages. Edit every page before approval.')
+    else:
+        if deal.cim_versions.exists():
+            raise ApiError('This deal already has CIM pages; edit them or request a revision instead', status=409)
+        if not readiness_for(deal)['canStartCim']:
+            raise ApiError('The CIM starts once the Seller Interview is submitted and the financial review is approved',
+                           status=409)
+    before = cim_service.latest(deal)
+    job = call(writer.start, deal, 'Rebuilt from current inputs' if rebuild else 'Written by the AI writer')
+    cim = cim_service.latest(deal)
+    if job.status == 'succeeded' and cim is not None and (before is None or cim.id != before.id):
+        audit(request, 'cim.rebuilt' if rebuild else 'cim.drafted', deal, {'version': cim.number, 'pages': len(cim.pages)})
+        notice = (f'Version {cim.number} rebuilt from the current interview and financials. Review it, then approve.'
+                  if rebuild else f'Version {cim.number} written with {len(cim.pages)} pages. Review every page before approval.')
+    elif job.status == 'succeeded':
+        notice = f'No changes since version {cim.number}: the current inputs give the same pages.'
+    elif job.status == 'failed' and job.error:
+        raise ApiError(f'The CIM could not be written: {job.error}', status=409)
+    elif job.error:  # an unexpected error: the job is tried again later
+        raise ApiError('The CIM could not be written right now. It will be tried again in a few minutes.', status=409)
+    else:
+        audit(request, 'cim.writing_started', deal, {'job': str(job.id), 'rebuild': rebuild})
+        notice = 'The AI writer is writing the CIM. This page shows its progress and updates by itself.'
+    return deal_response(deal, notice=notice)
 
 
 @api_view('GET')
@@ -120,10 +166,10 @@ def cim_version(request, deal_id, number):
     cim = deal.cim_versions.filter(number=number).first()
     if cim is None:
         raise ApiError('CIM version not found', status=404)
-    return JsonResponse({'number': cim.number, 'status': cim.status, 'design': cim_service.design_of(cim),
-                         'createdAt': cim.created_at.isoformat(),
-                         'pages': [{'title': p.get('title', ''), 'body': p.get('body', ''), 'renderFileId': p.get('render_file_id')}
-                                   for p in cim.pages],
+    from .serializers import serialize_cim_page
+
+    return JsonResponse({'number': cim.number, 'status': cim.status, 'createdAt': cim.created_at.isoformat(),
+                         'pages': [serialize_cim_page(p) for p in cim.pages],
                          'pptxFileId': str(cim.pptx_file_id) if cim.pptx_file_id else None,
                          'pdfFileId': str(cim.pdf_file_id) if cim.pdf_file_id else None})
 
@@ -152,14 +198,14 @@ def cim_image(request, deal_id, file_id):
         raise ApiError('Image not found', status=404)
     data = read_json(request)
     latest = cim_service.latest(deal)
-    page_count = len(latest.pages) if latest else 0
+    pages = list(latest.pages) if latest else []
     try:
-        cim_images.set_placement(deal, stored, data.get('use'), data.get('source'), data.get('license'), page_count)
+        cim_images.set_placement(deal, stored, data.get('use'), data.get('source'), data.get('license'), pages)
     except cim_images.ImageError as exc:
         raise ApiError(str(exc), status=exc.status)
     use = stored.cim_use
     audit(request, 'cim.image_placed' if use else 'cim.image_removed', deal, {'file': str(stored.id), 'use': use or ''})
-    where = 'the cover' if use == 'cover' else f'page {use[5:]}' if use else None
+    where = cim_images.use_label(use, pages) if use else None
     notice = (f'Image set for {where}. Rebuild the CIM or save a new version to apply it.' if where
               else 'Image removed from the CIM. Rebuild or save a new version to apply it.')
     return deal_response(deal, notice=notice)

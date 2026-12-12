@@ -2,6 +2,7 @@
 from django.http import HttpResponse, JsonResponse
 
 from collateral import delivery, qa
+from operations.email import friendly_error
 
 from .views import ApiError, api_view, audit, get_deal, read_json
 
@@ -38,7 +39,8 @@ def qa_approve(request, deal_id):
 def delivery_status(request, deal_id):
     deal = get_deal(request, deal_id)
     emails = [{'kind': e.kind, 'to': e.recipients, 'subject': e.subject, 'status': e.status, 'attempts': e.attempts,
-               'createdAt': e.created_at.isoformat(), 'error': e.error or ''} for e in deal.emails.order_by('-created_at')[:30]]
+               'createdAt': e.created_at.isoformat(), 'error': friendly_error(e.error)}
+              for e in deal.emails.order_by('-created_at')[:30]]
     return JsonResponse({**delivery.slots(deal), 'emails': emails})
 
 

@@ -35,7 +35,7 @@ cd backend
 Expected: 38 files / 2,496 questions, 50 listing examples, 50 approved copy examples.
 
 ## Verification
-`cd backend; ..\.venv\Scripts\python manage.py test` runs 96 tests against PostgreSQL (the real LibreOffice render test is skipped when LibreOffice is absent). CI: `.github/workflows/ci.yml`.
+`cd backend; ..\.venv\Scripts\python manage.py test` runs 570 tests against PostgreSQL (2026-12-11; the real LibreOffice render test is skipped when LibreOffice is absent). `cd legacy_react_client; npm run test` runs the frontend's 96 node tests. The browser end-to-end test of the whole flow is `e2e/run.py` (see `e2e/README.md`). CI: `.github/workflows/ci.yml`.
 
 Not built yet (needs client input): production AI providers, Google Sheets calendar, SMTP provider, research agent, buyer Q&A, deal chat/voice, malware scanning, production deployment.
 

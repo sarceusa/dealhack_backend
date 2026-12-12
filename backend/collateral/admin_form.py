@@ -20,25 +20,50 @@ def _ordinal(day):
     return f'{day}{suffix}'
 
 
-def blast_text(launch, slot):
-    if slot is None:
+def _day(slot):
+    return f'{slot.slot_date:%b} {_ordinal(slot.slot_date.day)}'
+
+
+def blast_slots(launch, slot=None):
+    """The launch's active blast slots: the main one first, then the extra dates in date order."""
+    from .models import Slot
+
+    active = list(launch.slots.exclude(status=Slot.Status.RELEASED).order_by('is_extra', 'slot_date', 'period')) \
+        if launch is not None and launch.pk else []
+    return active or ([slot] if slot is not None else [])
+
+
+def blast_text(launch, slot=None):
+    """As the approved Listing Info emails write it: one date as "Dec 4th"; several as "PM - Dec 4th | AM - Dec 11th"."""
+    slots = blast_slots(launch, slot)
+    if not slots:
         return '__________________'
-    return f'{slot.period.upper()} - {slot.slot_date:%b} {_ordinal(slot.slot_date.day)}'
+    if len(slots) == 1:
+        return _day(slots[0])
+    return ' | '.join(f'{s.period.upper()} - {_day(s)}' for s in slots)
+
+
+STANDARD_CHANNELS = ('Website', 'Facebook', 'Instagram', 'BizBuySell')
 
 
 def channel_text(channels):
+    """"etc." only when every standard channel is approved, as in the approved emails; a restricted list is exact."""
     names = [{'BizBuySell': 'BBS'}.get(c, c) for c in channels or []]
-    return ', '.join(names) + ', etc.' if names else 'None selected'
+    if not names:
+        return 'None selected'
+    return ', '.join(names) + (', etc.' if set(STANDARD_CHANNELS) <= set(channels) else '')
 
 
 def lines(info, launch=None, slot=None, representation=None):
     renewal = (launch.renewal_instructions.strip() if launch and launch.renewal_instructions else '') or DEFAULT_RENEWAL
     channels = (launch.channels if launch and launch.channels else info.channels)
     rep = representation or {'heading': 'This Company is Represented by:', 'brand': '', 'specialty': ''}
+    open_price = info.listing.deal.price_type == 'open'
     return [
         ('field', 'Approved:', channel_text(channels)),
         ('field', 'BBS Listing:', f'{TIER_LABEL.get(info.tier, info.tier)} ({renewal})'),
         ('field', 'Email Blast:', blast_text(launch, slot)),
+        *([('field', 'Asking Price:', 'Open')] if open_price else []),
         ('label', 'Website Title:', info.website_title),
         ('label', 'BBS & All Other Sites Title (<70 characters):', info.bbs_title),
         ('label', 'BBS Subtitle:', info.bbs_subtitle),

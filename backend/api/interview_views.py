@@ -7,8 +7,10 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 
 from deals.models import StoredFile
 from interviews import services
-from interviews.docx_io import cell_answer, export_interview, import_interview, match_rows
+from interviews.blocks import BLOCK_KINDS, CAPTION_OPTIONAL_KINDS, CHART_TYPES, answerable, tabular
+from interviews.docx_io import added_pictures, as_chart_row, cell_answer, export_interview, import_interview, match_rows
 from interviews.models import Interview, InterviewSuggestion
+from operations.email import friendly_error
 
 from .serializers import serialize_deal
 from .views import ApiError, api_view, audit, get_deal, read_json
@@ -37,6 +39,13 @@ def guard_not_submitted(interview):
         raise ApiError('The seller already submitted this interview; it can no longer be edited', status=409)
 
 
+def guard_not_with_seller(interview, action):
+    """Word import and version restore replace every answer at once, so they wait until the seller is done."""
+    if interview.status in (Interview.Status.SENT, Interview.Status.IN_PROGRESS):
+        raise ApiError(f'{action} is not available while the interview is with the seller: it would replace the '
+                       f"seller's answers. Edit the questions on the page instead.", status=409)
+
+
 def guard_ai_idle(interview):
     """While an AI run writes into the interview, broker changes are refused (an out-of-date full save would undo it)."""
     from interviews import prefill
@@ -53,22 +62,69 @@ def clean_items(raw):
         if not isinstance(row, dict):
             raise ApiError('Each question must be an object')
         text = str(row.get('text') or '').strip()
-        if not text:
-            continue  # the editor drops empty rows on manual save
+        kind = row.get('kind') if row.get('kind') in BLOCK_KINDS else None
+        if not text and kind not in CAPTION_OPTIONAL_KINDS:
+            continue  # the editor drops empty rows on manual save; a picture or chart may have no caption
+        tmp_id = row.get('tmpId')
         items.append({
             'id': str(row.get('_id') or row.get('id') or '') or None,
             'text': text,
             'answer': str(row.get('answer') or '').strip(),
             'section': (str(row.get('section') or '').strip() or 'Company questionnaire')[:200],
             'required': row.get('required') is not False,
-            **({'kind': row['kind']} if row.get('kind') in services.BLOCK_KINDS else {}),
+            **({'kind': kind} if kind else {}),
             **({'columns': [str(c) for c in row['columns'] if str(c).strip()]} if isinstance(row.get('columns'), list) else {}),
             **({'allowNa': bool(row['allowNa'])} if 'allowNa' in row else {}),
             **({'confirmed': bool(row['confirmed'])} if 'confirmed' in row else {}),
+            **({'rowVersion': row['rowVersion']} if type(row.get('rowVersion')) is int else {}),
+            **({'tmpId': tmp_id} if isinstance(tmp_id, str) and 0 < len(tmp_id) <= 64 else {}),
+            **({'attachmentId': str(row['attachmentId'])[:64] if row['attachmentId'] else None} if 'attachmentId' in row else {}),
+            **({'chartType': row['chartType']} if row.get('chartType') in CHART_TYPES else {}),
         })
     if not items:
         raise ApiError('The interview needs at least one question')
     return items
+
+
+def attach_pictures(deal, items):
+    """Replace each item's attachmentId with its picture (a live image file of this deal) as item['attachment'];
+    None removes the picture. An item without the field keeps its picture."""
+    import uuid
+
+    wanted = {item['attachmentId'] for item in items if item.get('attachmentId')}
+    try:
+        ids = {str(uuid.UUID(value)) for value in wanted}
+    except ValueError:
+        raise ApiError('A picture must be one of the pictures uploaded to this deal')
+    found = {str(f.id): f for f in StoredFile.objects.filter(deal=deal, id__in=ids, category=StoredFile.Category.IMAGE,
+                                                               deleted_at__isnull=True, storage_key__isnull=False)}
+    if len(found) != len(ids):
+        raise ApiError('A picture must be one of the pictures uploaded to this deal')
+    for item in items:
+        if 'attachmentId' in item:
+            value = item.pop('attachmentId')
+            item['attachment'] = found[str(uuid.UUID(value))] if value else None
+    return items
+
+
+def clean_removed(raw):
+    """The editor's removed rows: [{_id, rowVersion}]. None (key absent): an older page, whose list is the whole state."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ApiError('removed must be a list')
+    removed = []
+    for row in raw[:2000]:
+        if isinstance(row, dict) and (row.get('_id') or row.get('id')):
+            entry = {'id': str(row.get('_id') or row.get('id'))[:64]}
+            if type(row.get('rowVersion')) is int:
+                entry['rowVersion'] = row['rowVersion']
+            removed.append(entry)
+    return removed
+
+
+def plural(count, word):
+    return f'{count} {word}{"" if count == 1 else "s"}'
 
 
 @api_view('PATCH')
@@ -78,10 +134,23 @@ def interview_save(request, deal_id):
     # After submission the interview is read-only; follow-up questions (step 3) reopen it for re-sending.
     guard_not_submitted(interview)
     guard_ai_idle(interview)
-    items = clean_items(read_json(request).get('questions'))
-    services.replace_questions(interview, items)
-    audit(request, 'interview.saved', deal, {'version': interview.version, 'questions': len(items)})
-    return deal_response(deal)
+    data = read_json(request)
+    items, removed = attach_pictures(deal, clean_items(data.get('questions'))), clean_removed(data.get('removed'))
+    saved = services.replace_questions(interview, items, removed=removed)
+    audit(request, 'interview.saved', deal, {'version': interview.version, 'questions': len(items),
+                                             'keptAnswers': len(saved.kept_answers), 'keptRows': len(saved.kept_rows)})
+    notices, extra = [], {}
+    if saved.kept_answers:
+        notices.append(f'The seller changed {plural(len(saved.kept_answers), "answer")} while you were editing; '
+                       'their answers were kept.')
+        extra['keptAnswers'] = saved.kept_answers
+    if saved.kept_rows:
+        notices.append(f'{plural(len(saved.kept_rows), "question")} you deleted had been answered meanwhile, so '
+                       f'{"it was" if len(saved.kept_rows) == 1 else "they were"} kept; delete again to remove.')
+        extra['keptRows'] = saved.kept_rows
+    if saved.created:
+        extra['createdIds'] = saved.created
+    return deal_response(deal, notice=' '.join(notices) or None, **extra)
 
 
 @api_view('GET')
@@ -109,6 +178,7 @@ def interview_restore(request, deal_id, number):
     deal = get_deal(request, deal_id)
     interview = current_interview(deal)
     guard_not_submitted(interview)
+    guard_not_with_seller(interview, 'Restoring an earlier version')
     guard_ai_idle(interview)
     note = str(read_json(request).get('note') or '').strip()[:300]
     try:
@@ -135,6 +205,40 @@ def interview_ai(request, deal_id):
         raise ApiError('AI suggestions are switched off on this server.', status=409)
     audit(request, 'interview.ai_requested', deal, {'version': interview.version})
     return deal_response(deal, notice='Drafting AI suggestions from the intake and first-call notes…')
+
+
+@api_view('POST')
+def interview_ai_edit(request, deal_id):
+    """The AI editing box: the AI's proposed changes to the outline for the broker's instruction (interviews.ai_edit).
+    Nothing is saved: the editor previews them, applies the ones the broker keeps and autosaves."""
+    from interviews import ai_edit
+    from operations.ai import AiBlocked, AiRejected, quick_calls
+
+    deal = get_deal(request, deal_id)
+    interview = current_interview(deal)
+    guard_not_submitted(interview)
+    guard_ai_idle(interview)
+    data = read_json(request)
+    instruction = ' '.join(str(data.get('instruction') or '').split())
+    if not instruction:
+        raise ApiError('Tell the AI what to change in the interview.')
+    if len(instruction) > ai_edit.MAX_INSTRUCTION:
+        raise ApiError(f'Keep the instruction under {ai_edit.MAX_INSTRUCTION} characters.')
+    section = ' '.join(str(data.get('section') or '').split()) or None
+    if section and not interview.questions.filter(section_title=section).exists():
+        raise ApiError(f'The section “{section}” is not in the interview.')
+    try:
+        with quick_calls():  # inside the request: one try, no waiting out a rate limit
+            proposal = ai_edit.propose(interview, instruction, section)
+    except AiRejected as exc:
+        reason = str(exc).rsplit('attempt(s): ', 1)[-1]
+        raise ApiError(f'The AI\'s proposal could not be used ({reason}). Try again, or say it another way.', status=502)
+    except AiBlocked as exc:
+        raise ApiError(str(exc), status=503)
+    audit(request, 'interview.ai_edit_proposed', deal, {'instruction': instruction[:300], 'section': section,
+                                                        'operations': len(proposal['operations']),
+                                                        'leftOut': len(proposal['dropped'])})
+    return JsonResponse(proposal)
 
 
 @api_view('POST')
@@ -173,6 +277,7 @@ def interview_import(request, deal_id):
     deal = get_deal(request, deal_id)
     interview = current_interview(deal)
     guard_not_submitted(interview)
+    guard_not_with_seller(interview, 'Word import')
     guard_ai_idle(interview)
     upload = request.FILES.get('file')
     if upload is None:
@@ -188,7 +293,12 @@ def interview_import(request, deal_id):
     items = import_items(list(interview.questions.order_by('section_position', 'position')), rows)
     services.replace_questions(interview, items)
     audit(request, 'interview.imported', deal, {'file': upload.name[:255], 'questions': len(items)})
-    return deal_response(deal, notice=f'Imported {len(items)} questions from {upload.name}.')
+    notice = f'Imported {len(items)} questions from {upload.name}.'
+    pictures = added_pictures(rows)
+    if pictures:
+        notice += (f' {plural(pictures, "picture")} added in Word {"was" if pictures == 1 else "were"} not imported; '
+                   'add pictures on the page with "Add picture".')
+    return deal_response(deal, notice=notice)
 
 
 def import_items(questions, rows):
@@ -197,13 +307,17 @@ def import_items(questions, rows):
     source, so confirmed answers stay confirmed. Rows without a match become new questions."""
     items = []
     for row, question in match_rows(questions, rows):
+        if question is not None and question.kind == 'chart' and answerable(row['kind']):
+            row = as_chart_row(row)
         item = {'id': None, 'text': row['text'], 'section': row['section'], 'required': row['required'],
                 'kind': row['kind'], 'answer': row['answer'], 'notApplicable': row['notApplicable'],
                 'naReason': row['naReason']}
         if question is not None:
             item['id'] = str(question.id)
-            if question.kind == 'table' and row['kind'] != 'note':
-                item['kind'], item['columns'] = 'table', question.columns
+            if tabular(question.kind) and answerable(row['kind']):
+                item['kind'], item['columns'] = question.kind, question.columns
+                if row.get('chartType'):
+                    item['chartType'] = row['chartType']  # "Chart: line" typed in Word
             if row['notApplicable'] and not question.allow_na:
                 item['notApplicable'] = False  # N/A is not allowed here: keep the answer it had
                 item['answer'] = question.answer or ''
@@ -242,6 +356,34 @@ def stored_file_response(stored):
                         content_type=stored.mime_type or 'application/octet-stream')
 
 
+PICTURE_TYPES = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png'}
+
+
+def picture_response(stored):
+    """A picture shown on a page (not downloaded): the content type is chosen by the server from the stored file's
+    extension, never taken from the upload; the browser must not guess another type; only this user's browser caches it."""
+    ext = Path(stored.storage_key or '').suffix.lower()
+    if stored.category != StoredFile.Category.IMAGE or ext not in PICTURE_TYPES:
+        raise ApiError('Picture not found', status=404)
+    path = (Path(settings.PRIVATE_MEDIA_ROOT) / stored.storage_key).resolve()
+    if Path(settings.PRIVATE_MEDIA_ROOT).resolve() not in path.parents or not path.is_file():
+        raise ApiError('Picture not found', status=404)
+    response = FileResponse(open(path, 'rb'), content_type=PICTURE_TYPES[ext])
+    response['Content-Disposition'] = 'inline'
+    response['X-Content-Type-Options'] = 'nosniff'
+    response['Cache-Control'] = 'private, max-age=3600'
+    return response
+
+
+@api_view('GET')
+def deal_file_view(request, deal_id, file_id):
+    deal = get_deal(request, deal_id)
+    stored = StoredFile.objects.filter(id=file_id, deal=deal, deleted_at__isnull=True).first()
+    if stored is None:
+        raise ApiError('Picture not found', status=404)
+    return picture_response(stored)
+
+
 @api_view('GET')
 def deal_file_download(request, deal_id, file_id):
     deal = get_deal(request, deal_id)
@@ -262,10 +404,16 @@ def interview_invite(request, deal_id):
     except InviteError as exc:
         raise ApiError(str(exc), status=exc.status)
     audit(request, 'interview.invited', deal, {'email': str(message.id), 'status': message.status})
-    if message.status == 'accepted':
+    tone = 'info'
+    if message.status == 'accepted' and not settings.EMAIL_DELIVERS:
+        notice = (f'The invitation for {deal.owner_email} was saved to the development outbox — not emailed. '
+                  'Copy the link below to test the seller page.')
+    elif message.status == 'accepted':
         notice = f'Interview emailed to {deal.owner_email}. A new link replaces any earlier one.'
     elif message.status == 'failed':
-        notice = f'The link was created, but the email could not be sent ({message.error}). Copy the link below instead.'
+        notice = (f'The email could not be sent: {friendly_error(message.error)} The link below works: copy it to the '
+                  'seller, or retry.')
+        tone = 'error'
     else:
-        notice = f'Interview email queued for {deal.owner_email}.'
-    return deal_response(deal, notice=notice, sellerUrl=seller_url(token))
+        notice = f'Sending the interview to {deal.owner_email}…'
+    return deal_response(deal, notice=notice, noticeTone=tone, sellerUrl=seller_url(token))

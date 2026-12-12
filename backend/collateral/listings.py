@@ -1,13 +1,15 @@
 """Step 4-6: listing drafts and approval, the admin package and launch slot, relaunches, 24-hour reminders."""
 import hashlib
+import re
 from datetime import date, timedelta
 
 from django.db import transaction
 from django.utils import timezone
 
+from deals.models import Deal
 from deals.storage import store_bytes
 from deals.validity import tier_inputs_hash, validity
-from interviews.invites import deal_url
+from interviews.invites import step_url
 from operations.email import queue_email
 
 from . import admin_form, listing_rules
@@ -101,15 +103,45 @@ def require_current_cim(deal):
     return cim
 
 
+def content_hash(values):
+    """Fingerprint of a listing's text (the client's shape), to tell an untouched AI draft from an edited one."""
+    import json
+
+    return hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def ai_untouched(listing):
+    """True when the draft is the AI writer's text exactly as written (overview['_generated'] keeps its fingerprint)."""
+    generated = (listing.overview or {}).get('_generated') or {}
+    return bool(generated.get('hash')) and generated['hash'] == content_hash(payload(listing))
+
+
+def broker_edited(listing):
+    """True when an open draft holds text someone wrote or changed (replacing it would lose their work)."""
+    if listing is None or listing.status not in (ListingVersion.Status.DRAFT, ListingVersion.Status.READY):
+        return False
+    values = payload(listing)
+    empty = not values['marketplace'].strip() and not any(str(v).strip() for v in values['overview'].values()) \
+        and not any(values[k].strip() for k in TITLE_KEYS)
+    return not empty and not ai_untouched(listing)
+
+
 @transaction.atomic
-def save_draft(deal, data, user):
+def save_draft(deal, data, user, generated=None):
+    """Save the open draft (or start one). `generated` = {at, job} marks text the AI writer wrote; a later save of the
+    same draft keeps the mark, so an edit shows as a change from the AI's text."""
     cim = require_current_cim(deal)
     values = clean(data)
     issues = full_check(deal, values)
     status = ListingVersion.Status.DRAFT if listing_rules.blocking(issues) else ListingVersion.Status.READY
     stored_overview = {**values['overview'], '_titles': {k: values[k] for k in TITLE_KEYS}}
     latest = deal.listing_versions.select_for_update().order_by('-number').first()
-    if latest and latest.status in (ListingVersion.Status.DRAFT, ListingVersion.Status.READY):
+    editable = latest and latest.status in (ListingVersion.Status.DRAFT, ListingVersion.Status.READY)
+    if generated is not None:
+        stored_overview['_generated'] = {**generated, 'hash': content_hash(values)}
+    elif editable and (latest.overview or {}).get('_generated'):
+        stored_overview['_generated'] = latest.overview['_generated']
+    if editable:
         latest.cim, latest.marketplace, latest.overview, latest.status = cim, values['marketplace'], stored_overview, status
         latest.save()
         listing = latest
@@ -131,8 +163,26 @@ def _store_form(deal, info, launch=None, slot=None, user=None):
     return stored
 
 
+def _lock_deal(deal):
+    """Serialise changes to a deal's launches and blast slots (approval, Step 5, relaunch). A second request, such as a
+    double click or a second tab, waits until the first commits and then reads its result, so two requests never both
+    release the same old slot and leave two main blasts for one launch. Called first, before any other row lock."""
+    list(Deal.objects.select_for_update().filter(pk=deal.pk).values_list('pk', flat=True))
+
+
+def _carried_override(deal):
+    """The administrator's tier override on the previously approved listing, if it was made against the current tier
+    inputs: it stands until those inputs change, whatever the copy."""
+    previous = deal.listing_versions.filter(status=ListingVersion.Status.APPROVED).order_by('-number').first()
+    info = getattr(previous, 'info', None) if previous else None
+    if info and info.tier_override and info.override_inputs_hash == tier_inputs_hash(deal):
+        return info
+    return None
+
+
 @transaction.atomic
 def approve(deal, user):
+    _lock_deal(deal)
     cim = require_current_cim(deal)
     listing = deal.listing_versions.select_for_update().order_by('-number').first()
     if listing is None or listing.status not in (ListingVersion.Status.DRAFT, ListingVersion.Status.READY):
@@ -141,22 +191,59 @@ def approve(deal, user):
     problems = listing_rules.blocking(full_check(deal, values))
     if problems:
         raise ListingError('Resolve before approval: ' + ' · '.join(problems), status=409, issues=problems)
+    override = _carried_override(deal)
     deal.listing_versions.filter(status=ListingVersion.Status.APPROVED).update(status=ListingVersion.Status.SUPERSEDED)
     listing.cim = cim
     listing.status = ListingVersion.Status.APPROVED
     listing.approved_by, listing.approved_at = user, timezone.now()
     listing.save()
     tier, reason = listing_rules.tier(deal)
+    tiering = {'tier': tier, 'tier_reason': reason}
+    if override:
+        tiering = {field: getattr(override, field) for field in (
+            'tier', 'tier_reason', 'tier_override', 'override_reason', 'override_evidence', 'override_by', 'override_at',
+            'override_inputs_hash')}
     launch = latest_launch(deal)
     info = ListingInfo.objects.create(
         listing=listing, website_title=values['websiteTitle'], bbs_title=values['bbsTitle'],
-        bbs_subtitle=values['bbsSubtitle'], tier=tier, tier_reason=reason,
-        representation_line=listing_rules.representation(deal)['line'],
-        channels=(launch.channels if launch and launch.channels else DEFAULT_CHANNELS))
-    _store_form(deal, info, user=user)
-    deal.stage = 'admin'
-    deal.save(update_fields=['stage', 'updated_at'])
+        bbs_subtitle=values['bbsSubtitle'], representation_line=listing_rules.representation(deal)['line'],
+        channels=(launch.channels if launch and launch.channels else default_channels(deal.organization)), **tiering)
+    listing.schedule = _schedule_on_approval(deal, listing, info, user)
+    if listing.schedule['slot'] is None:
+        _store_form(deal, info, user=user)
+    if deal.stage != 'launched':
+        deal.stage = 'admin'
+        deal.save(update_fields=['stage', 'updated_at'])
     return listing
+
+
+def _schedule_on_approval(deal, listing, info, user):
+    """APPROVE LISTING CONTENT starts the admin step (5-8): the launch keeps its reserved email blast (a re-approval)
+    or takes the brand's next free slot, then the Listing Info for Admin is built and emailed. Step 5 can still change
+    the date, channels and extra dates; each change sends the package again marked (Updated)."""
+    from .calendar import primary_slot
+
+    launch = latest_launch(deal) or Launch.objects.create(deal=deal, number=0)
+    launch.listing, launch.cim = listing, listing.cim
+    launch.channels = launch.channels or list(info.channels)
+    if info.tier != 'diamond' or launch.renewal_instructions not in admin_form.RENEWAL_OPTIONS:
+        launch.renewal_instructions = admin_form.DEFAULT_RENEWAL
+    launch.save()
+    if info.channels != launch.channels:
+        info.channels = launch.channels
+        info.save(update_fields=['channels', 'updated_at'])
+    calendar = calendar_for(deal.organization)
+    slot = primary_slot(launch)
+    if slot is None:
+        free = calendar.next_free(deal.organization)
+        if free is None:
+            return {'launch': launch, 'slot': None, 'email': None, 'check': None}
+        try:
+            slot = calendar.reserve(deal.organization, launch, *free)
+        except SlotTaken:
+            return {'launch': launch, 'slot': None, 'email': None, 'check': None}
+    form, email, check = _prepare(deal, launch, slot, info, user, 'approval')
+    return {'launch': launch, 'slot': slot, 'email': email, 'check': check}
 
 
 # ---- launch ------------------------------------------------------------------------------------
@@ -181,9 +268,15 @@ def _parse_blast(data, organization):
     return day, period
 
 
+def default_channels(organization):
+    """The brand's usual publication channels (owner console), else the standard four; never the email blast."""
+    chosen = (organization.listing_rules or {}).get('channels') if organization else None
+    return [c for c in CHANNELS if c in chosen] if chosen else list(DEFAULT_CHANNELS)
+
+
 def _parse_launch(data, organization):
     day, period = _parse_blast(data, organization)
-    channels = data.get('channels', DEFAULT_CHANNELS)
+    channels = data.get('channels', default_channels(organization))
     if not isinstance(channels, list) or any(c not in CHANNELS for c in channels):
         raise ListingError(f'channels must be chosen from: {", ".join(CHANNELS)}')
     renewal = str(data.get('renewalInstructions') or '').strip() or admin_form.DEFAULT_RENEWAL
@@ -192,13 +285,19 @@ def _parse_launch(data, organization):
     return day, period, [c for c in CHANNELS if c in channels], renewal
 
 
-def admin_recipients(organization):
-    configured = (organization.email_recipients or {}).get('admin') or []
+def _recipients(organization, key):
+    configured = (organization.email_recipients or {}).get(key) or []
     return [configured] if isinstance(configured, str) else list(configured)
+
+
+def admin_recipients(organization):
+    """The admin team and the owner (leadership), as configured in the owner console; each address once."""
+    return list(dict.fromkeys(_recipients(organization, 'admin') + _recipients(organization, 'owner')))
 
 
 @transaction.atomic
 def save_launch(deal, data, user):
+    _lock_deal(deal)
     listing = approved_listing(deal)
     if listing is None:
         raise ListingError('Approve the listing content before scheduling the launch', status=409)
@@ -219,8 +318,7 @@ def save_launch(deal, data, user):
     try:
         slot = calendar_for(deal.organization).reserve(deal.organization, launch, day, period)
     except SlotTaken as exc:
-        suggestion = {'blastDate': exc.suggestion[0].isoformat(), 'blastPeriod': exc.suggestion[1].upper()} if exc.suggestion else None
-        raise ListingError(str(exc), status=409, suggestion=suggestion)
+        raise ListingError(str(exc), status=409)
 
     info = listing.info
     info.channels = channels
@@ -237,19 +335,36 @@ def _prepare(deal, launch, slot, info, user, trigger):
     (deduplicated on the form content) and append the attempt to the launch's package history."""
     from .package import package_check
 
+    _refresh_tier(deal, info)
     form = _store_form(deal, info, launch, slot, user)
     form_lines = admin_form.lines(info, launch, slot, listing_rules.representation(deal))
     recipients = admin_recipients(deal.organization)
     check = package_check(deal)
+    copy = _copy_context(info.listing)
     email = None
     if recipients and check['complete']:
-        fingerprint = hashlib.sha256(repr(form_lines).encode()).hexdigest()[:12]
+        # Sent again only when the form or the copy text changed since the last email for this launch (going back to
+        # an earlier form, e.g. an extra date removed, is a change too); the same package is never sent twice in a row.
+        fingerprint = hashlib.sha256(repr((form_lines, copy)).encode()).hexdigest()[:12]
+        sent = deal.emails.filter(kind='admin_listing', dedupe_key__startswith=f'admin-listing:{launch.id}:').exclude(
+            dedupe_key__contains=':retry:').order_by('-created_at')
+        latest = sent.first()
+        updated = latest is not None
+        subject = (f'Listing Info for Admin: {deal.code_name or deal.code}' + (' (Relaunch)' if launch.number else '')
+                   + (' (Updated)' if updated else ''))
+        email = latest if latest and latest.dedupe_key.split(':')[2] == fingerprint else None
+        if email is not None:
+            email.unchanged = True  # the administrator already has this exact package: it is not sent again
+    if recipients and check['complete'] and email is None:
         email, _ = queue_email(
-            kind='admin_listing', deal=deal, to=recipients, cc=[deal.broker.email],
-            subject=f'Listing Info for Admin: {deal.code_name or deal.code}' + (' (Relaunch)' if launch.number else ''),
-            template='admin_listing', dedupe_key=f'admin-listing:{launch.id}:{fingerprint}',
+            kind='admin_listing', deal=deal, to=recipients, cc=[deal.broker.email], subject=subject,
+            template='admin_listing', dedupe_key=f'admin-listing:{launch.id}:{fingerprint}:{sent.count()}',
+            attachments=[form],
             context={'brand': deal.organization.name, 'lines': form_lines, 'deal_code': deal.code,
-                     'link': deal_url(deal), 'relaunch': launch.number > 0})
+                     'relaunch': launch.number > 0, 'updated': updated, **copy,
+                     'links': [('Listing Info and launch (Step 5)', step_url(deal, 5)),
+                               ('Seller Interview (Step 2)', step_url(deal, 2)),
+                               ('CIM — PowerPoint and PDF (Step 3)', step_url(deal, 3))]})
     launch.packages = list(launch.packages or []) + [{
         'at': timezone.now().isoformat(), 'by': (user.full_name or user.email) if user else 'system', 'trigger': trigger,
         'hash': check['hash'], 'complete': check['complete'], 'missing': [m['message'] for m in check['missing']],
@@ -258,9 +373,32 @@ def _prepare(deal, launch, slot, info, user, trigger):
     return form, email, check
 
 
+def _refresh_tier(deal, info):
+    """The computed tier follows the asking price and verified earnings; an administrator's override stands until
+    its inputs change (then the schedule is stale and the override must be confirmed again)."""
+    if info.tier_override:
+        return
+    tier, reason = listing_rules.tier(deal)
+    if (tier, reason) != (info.tier, info.tier_reason):
+        info.tier, info.tier_reason = tier, reason
+        info.save(update_fields=['tier', 'tier_reason', 'updated_at'])
+
+
+def _copy_context(listing):
+    """The approved Marketplace Content (paragraphs) and Company Overview (filled sections) for the admin email."""
+    values = payload(listing)
+    paragraphs = [p.strip() for p in re.split(r'\n\s*\n', values['marketplace'] or '') if p.strip()]
+    # The intro paragraph opens the Overview without a heading, as in the approved copy.
+    sections = [('' if key == 'intro' else label, values['overview'][key])
+                for key, label, _ in listing_rules.overview_sections(listing.deal)
+                if (values['overview'].get(key) or '').strip()]
+    return {'marketplace': paragraphs, 'overview': sections}
+
+
 @transaction.atomic
 def prepare_package(deal, user):
     """Explicit "Prepare package": rebuild the admin form and send it again if complete, without changing the slot."""
+    _lock_deal(deal)
     launch = latest_launch(deal)
     listing = approved_listing(deal)
     slot = _main_slot(launch)
@@ -280,6 +418,7 @@ def _main_slot(launch):
 @transaction.atomic
 def add_blast(deal, data, user):
     """Reserve an additional email blast date for the current launch."""
+    _lock_deal(deal)
     launch = latest_launch(deal)
     main = _main_slot(launch)
     if main is None:
@@ -288,20 +427,32 @@ def add_blast(deal, data, user):
     if launch.slots.exclude(status=Slot.Status.RELEASED).filter(is_extra=True).count() >= MAX_EXTRA_BLASTS:
         raise ListingError(f'At most {MAX_EXTRA_BLASTS} extra blast dates per launch', status=409)
     try:
-        return calendar_for(deal.organization).reserve_extra(deal.organization, launch, day, period)
+        slot = calendar_for(deal.organization).reserve_extra(deal.organization, launch, day, period)
     except SlotTaken as exc:
-        suggestion = {'blastDate': exc.suggestion[0].isoformat(), 'blastPeriod': exc.suggestion[1].upper()} if exc.suggestion else None
-        raise ListingError(str(exc), status=409, suggestion=suggestion)
+        raise ListingError(str(exc), status=409)
+    _dates_changed(deal, launch, user)
+    return slot
 
 
-def remove_blast(deal, slot_id):
+@transaction.atomic
+def remove_blast(deal, slot_id, user=None):
+    _lock_deal(deal)
     launch = latest_launch(deal)
     slot = launch.slots.filter(id=slot_id, is_extra=True).exclude(status=Slot.Status.RELEASED).first() if launch else None
     if slot is None:
         raise ListingError('Extra blast date not found (the main blast is changed in the schedule form)', status=404)
     slot.status = Slot.Status.RELEASED
     slot.save(update_fields=['status', 'updated_at'])
+    _dates_changed(deal, launch, user)
     return slot
+
+
+def _dates_changed(deal, launch, user):
+    """The blast dates are part of the admin package: rebuild it and send it again (marked Updated) when the launch
+    is scheduled against the approved listing."""
+    listing, main = approved_listing(deal), _main_slot(launch)
+    if listing is not None and main is not None and launch.listing_id == listing.id:
+        _prepare(deal, launch, main, listing.info, user, 'blast_dates')
 
 
 # ---- listing versions ----------------------------------------------------------------------------
@@ -342,6 +493,7 @@ def relaunch(deal, data, user):
     """Apply a validated relaunch plan (see collateral/relaunch.py) in one transaction."""
     if not isinstance(data, dict):
         raise ListingError('Expected a JSON object')
+    _lock_deal(deal)
     previous = latest_launch(deal)
     if previous is None or not previous.slots.exclude(status=Slot.Status.RELEASED).exists():
         raise ListingError('Only a launched deal can be relaunched; schedule the first launch in step 5', status=409)
@@ -436,14 +588,17 @@ def remind_stale(now=None):
         if deal.listing_versions.filter(status=ListingVersion.Status.APPROVED, approved_at__gte=cim.approved_at).exists():
             continue
         waiting = deal.listing_versions.order_by('-number').first()
+        if waiting is None or waiting.status not in (ListingVersion.Status.DRAFT, ListingVersion.Status.READY):
+            continue  # 4-13: only listing content that is available and waiting for approval earns a reminder
         # One reminder per approved CIM and listing version: a new draft after a reminder earns one more.
-        version = waiting.number if waiting else 0
+        version = waiting.number
+        to = list(dict.fromkeys([deal.broker.email] + admin_recipients(deal.organization)))
         _, created = queue_email(
-            kind='listing_reminder', deal=deal, to=[deal.broker.email],
+            kind='listing_reminder', deal=deal, to=to,
             subject=f'Reminder: listing content for {deal.company_name} ({deal.code}) is waiting',
             template='listing_reminder', dedupe_key=f'listing-reminder:{cim.id}:v{version}',
             context={'brand': deal.organization.name, 'broker_name': deal.broker.full_name or deal.broker.email,
                      'company_name': deal.company_name, 'deal_code': deal.code, 'approved_at': cim.approved_at,
-                     'link': f'{deal_url(deal).rsplit("?", 1)[0]}?step=4'})
+                     'link': step_url(deal, 4)})
         sent += created
     return sent

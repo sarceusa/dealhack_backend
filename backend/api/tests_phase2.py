@@ -1,10 +1,12 @@
 """Prototype G1.6.2, phase 2: seller finish flow and invite states, relaunch plan, relaunch listing checks,
 admin package, launch events and the email-blast calendar. Runs against PostgreSQL like every other test."""
+from unittest import mock
+
 from django.core import mail
 from django.test import Client
 
 from collateral import listing_rules
-from collateral.models import ListingInfo, Slot
+from collateral.models import Slot
 from collateral.relaunch import plan
 from deals.models import Deal
 
@@ -161,9 +163,11 @@ class AdminPackageTest(ListingTestBase):
     def test_incomplete_package_reserves_but_does_not_send(self):
         self.approve_cim()
         self.approve_listing()
-        ListingInfo.objects.update(tier='needs_confirmation')
         mail.outbox.clear()
-        response = self.launch()
+        # The tier is recomputed when the package is prepared (5-4), so the computed tier is what needs confirmation.
+        unconfirmed = ('needs_confirmation', 'Open price; the administrator must confirm the tier')
+        with mock.patch('collateral.listing_rules.tier', return_value=unconfirmed):
+            response = self.launch()
         self.assertEqual(response.status_code, 200)
         self.assertIn('incomplete', response.json()['notice'])
         self.assertEqual(self.admin_emails(), [])
@@ -192,6 +196,10 @@ class AdminPackageTest(ListingTestBase):
         self.assertEqual(states['Package prepared'], 'done')
         self.assertEqual(states['Email prepared'], 'done')
         self.assertEqual(states['Administrative acknowledgement'], 'pending')
+        # No brand calendar (Google Sheet) is written yet: the row never claims one was.
+        calendar = next(s for s in deal['launchStates'] if s['label'] == 'Calendar write confirmation')
+        self.assertEqual(calendar['state'], 'pending')
+        self.assertEqual(calendar['detail'], "Saved in DealHack's calendar — the brand's Google Sheet is not connected yet")
 
         # Only an administrator records events; publication needs a note and an acknowledgement first.
         self.assertEqual(self.send('post', f'{self.url}/launch/events', {'kind': 'admin_ack'}).status_code, 403)
@@ -209,7 +217,8 @@ class AdminPackageTest(ListingTestBase):
         self.sign_in()
         deal = self.launch(next_weekday(8), 'AM').json()['deal']
         self.assertEqual(deal['launchStates'][6]['state'], 'pending')
-        self.assertEqual([r['status'] for r in deal['reservations']], ['released', 'reserved'])
+        # The slot reserved on approval, the one saved in Step 5, then the new one.
+        self.assertEqual([r['status'] for r in deal['reservations']], ['released', 'released', 'reserved'])
 
 
 class CalendarTest(ListingTestBase):

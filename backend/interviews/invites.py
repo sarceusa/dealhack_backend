@@ -7,7 +7,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from operations.email import queue_email
+from operations.email import friendly_error, queue_email
 
 from .models import Interview
 from .services import bump, progress
@@ -30,8 +30,12 @@ def seller_url(token):
     return f'{settings.FRONTEND_ORIGIN}/seller/{token}'
 
 
+def step_url(deal, step):
+    return f'{settings.FRONTEND_ORIGIN}/deals/{deal.id}?step={step}'
+
+
 def deal_url(deal):
-    return f'{settings.FRONTEND_ORIGIN}/deals/{deal.id}?step=2'
+    return step_url(deal, 2)
 
 
 @transaction.atomic
@@ -66,41 +70,51 @@ def send_invite(interview, user):
     return token, message
 
 
-# Invitation states (prototype G1.6.2 INVITE_STATES), in the order the broker sees them.
-INVITE_FLOW = [('draft', 'Draft'), ('prepared', 'Prepared'), ('accepted', 'Provider accepted'), ('delivered', 'Delivered'),
-               ('opened', 'Opened'), ('in_progress', 'In progress'), ('submitted', 'Submitted')]
-INVITE_LABELS = dict(INVITE_FLOW, failed='Failed — nothing was delivered', resend_required='Re-send required')
+# Invitation states, in the order the broker sees them. There is no provider webhook, so delivery to the inbox is never
+# claimed: "accepted" is the email provider taking the message, "opened" is the client opening the link (never the
+# broker's own preview). Without a real email backend (EMAIL_DELIVERS off) the message only reaches the outbox.
+INVITE_FLOW = [('prepared', 'Queued'), ('accepted', 'Accepted by the email provider'), ('opened', 'Opened by the client'),
+               ('in_progress', 'Client completing'), ('submitted', 'Submitted')]
+OUTBOX_LABEL = 'Saved to the development outbox — not emailed'
+INVITE_LABELS = dict(INVITE_FLOW, draft='Not sent yet', failed='Not sent — the email failed',
+                     resend_required='Re-send required')
 
 
 def invite_state(interview):
-    """{state, label, reason, flow} for the seller invitation, from the interview and its latest invite email."""
+    """{state, label, reason, flow, sentAt, acceptedAt, openedAt, emailed} for the seller invitation, from the
+    interview and its latest invite email. sentAt is when the broker pressed send; acceptedAt is when the email
+    provider took the message (the only time the broker is told it was sent)."""
     from operations.models import EmailMessage
 
     deal = interview.deal
     email = (EmailMessage.objects.filter(deal=deal, kind='interview_invite').order_by('-created_at').first()
              if interview.sent_at else None)
+    emailed = bool(settings.EMAIL_DELIVERS)
+    accepted = email is not None and email.status in (EmailMessage.Status.ACCEPTED, EmailMessage.Status.DELIVERED)
     reason = ''
     if interview.status == Interview.Status.SUBMITTED:
         state = 'submitted'
-    elif interview.sent_at and interview.invite_email and             interview.invite_email.strip().lower() != (deal.owner_email or '').strip().lower():
+    elif interview.sent_at and interview.invite_email and \
+            interview.invite_email.strip().lower() != (deal.owner_email or '').strip().lower():
         state, reason = 'resend_required', f'The seller email changed from {interview.invite_email} to {deal.owner_email}'
     elif not interview.sent_at:
         state = 'draft'
-    elif email is not None and email.status == EmailMessage.Status.FAILED:
-        state, reason = 'failed', email.error or 'The email provider rejected the message'
-    elif interview.status == Interview.Status.IN_PROGRESS:
+    elif interview.status == Interview.Status.IN_PROGRESS:  # the client has the link, however it reached them
         state = 'in_progress'
     elif interview.invite_opened_at:
         state = 'opened'
-    elif email is not None and email.status == EmailMessage.Status.DELIVERED:
-        state = 'delivered'
-    elif email is not None and email.status == EmailMessage.Status.ACCEPTED:
+    elif email is not None and email.status == EmailMessage.Status.FAILED:
+        state, reason = 'failed', friendly_error(email.error) or 'The email provider rejected the message'
+    elif accepted:
         state = 'accepted'
     else:
         state = 'prepared'
-    return {'state': state, 'label': INVITE_LABELS[state], 'reason': reason,
-            'flow': [{'state': k, 'label': v} for k, v in INVITE_FLOW],
-            'sentAt': interview.sent_at.isoformat() if interview.sent_at else None}
+    flow = [{'state': k, 'label': OUTBOX_LABEL if k == 'accepted' and not emailed else v} for k, v in INVITE_FLOW]
+    return {'state': state, 'label': next((f['label'] for f in flow if f['state'] == state), INVITE_LABELS[state]),
+            'reason': reason, 'flow': flow, 'emailed': emailed,
+            'sentAt': interview.sent_at.isoformat() if interview.sent_at else None,
+            'acceptedAt': email.accepted_at.isoformat() if accepted and email.accepted_at else None,
+            'openedAt': interview.invite_opened_at.isoformat() if interview.invite_opened_at else None}
 
 
 def resolve(token):

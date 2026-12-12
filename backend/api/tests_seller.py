@@ -133,9 +133,9 @@ class SellerFlowTest(ApiTestBase):
         document = Document(io.BytesIO(workbook))
         filled = 0
         for table in document.tables:
+            if table.rows[0].cells[0].text != 'Question / Diligence Topic':
+                continue  # a table block's grid, not questions (notes, pictures and charts are outside the tables)
             for row in table.rows[1:]:
-                if row.cells[0].text.startswith('Note: '):
-                    continue
                 row.cells[1].text = 'N/A - no staff' if filled == 0 else f'Seller answer {filled}'
                 filled += 1
         buffer = io.BytesIO()
@@ -208,6 +208,58 @@ class SellerFlowTest(ApiTestBase):
         self.seller.get(f'/api/seller/{token}')
         response = self.seller.patch(f'/api/seller/{token}/answers', {'answers': []}, content_type='application/json')
         self.assertEqual(response.status_code, 403)
+
+    # ---- the broker's editor stays open while the seller answers: a save from an older copy must not undo them ----
+
+    def broker_rows(self):
+        return [dict(q) for q in self.client.get(self.url).json()['deal']['interview']['questions']]
+
+    def seller_answers(self, token, *rows):
+        self.seller.get(f'/api/seller/{token}')  # sets the CSRF cookie, as the seller page does
+        response = self.seller_send('patch', f'/api/seller/{token}/answers', {'answers': list(rows)})
+        self.assertEqual(response.status_code, 200, response.content)
+
+    def test_a_stale_broker_save_keeps_the_sellers_answers(self):
+        token, _ = self.invite()
+        loaded = self.broker_rows()  # the broker's editor copy, loaded before the seller answers
+        target = next(q for q in loaded if q['kind'] == 'question')
+        self.seller_answers(token, {'id': target['_id'], 'answer': 'Written by the seller', 'confirmed': True})
+
+        stale = next(q for q in loaded if q['_id'] == target['_id'])
+        stale['text'] = 'Reworded by the broker'  # the broker's autosave: the full list, one question reworded
+        response = self.send('patch', f'{self.url}/interview', {'questions': loaded})
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body['keptAnswers'], [target['_id']])
+        self.assertIn('seller', body['notice'])
+        row = next(q for q in body['deal']['interview']['questions'] if q['_id'] == target['_id'])
+        self.assertEqual((row['text'], row['answer'], row['answerState']),
+                         ('Reworded by the broker', 'Written by the seller', 'confirmed'))
+
+    def test_a_broker_save_changes_only_the_rows_it_edits(self):
+        self.invite()
+        loaded = self.broker_rows()
+        self.assertTrue(all(isinstance(q['rowVersion'], int) for q in loaded))
+        edited = next(q for q in loaded if q['kind'] == 'question')
+        edited['answer'] = 'Answered by the broker on a call'
+        response = self.send('patch', f'{self.url}/interview', {'questions': loaded})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertNotIn('keptAnswers', response.json())
+        after = {q['_id']: q for q in response.json()['deal']['interview']['questions']}
+        self.assertEqual(after[edited['_id']]['answer'], 'Answered by the broker on a call')
+        self.assertEqual(after[edited['_id']]['rowVersion'], edited['rowVersion'] + 1)
+        untouched = [q for q in loaded if q['_id'] != edited['_id']]
+        self.assertEqual([after[q['_id']]['rowVersion'] for q in untouched], [q['rowVersion'] for q in untouched])
+
+    def test_word_import_and_version_restore_wait_until_the_seller_submits(self):
+        self.invite()  # sent: the seller may be answering now; both would replace every answer at once
+        upload = SimpleUploadedFile('answers.docx', b'not read')
+        imported = self.client.post(f'{self.url}/interview/import', {'file': upload}, **self.csrf())
+        self.assertEqual(imported.status_code, 409, imported.content)
+        self.assertIn('seller', imported.json()['error'])
+        restored = self.send('post', f'{self.url}/interview/versions/1/restore')
+        self.assertEqual(restored.status_code, 409, restored.content)
+        self.assertIn('seller', restored.json()['error'])
 
 
 class EmailOutboxTest(ApiTestBase):

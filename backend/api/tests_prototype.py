@@ -102,7 +102,15 @@ class StaleApprovalTest(ListingTestBase):
         self.assertEqual(self.send('post', f'{self.url}/financials/approve', {'acknowledgeNewer': True}).status_code, 200)
         self.assertEqual(self.client.get(self.url).json()['deal']['validity']['cim']['state'], 'stale')
         self.save_pages()
-        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+        # The page's "20%" growth no longer follows from the new revenue: the Principal Editor flags it (Major); the
+        # broker checks it with the seller and waives it.
+        findings = self.client.get(self.url).json()['deal']['cim']['findings']
+        self.assertEqual([(f['severity'], f['source']) for f in findings], [('major', 'editor')], findings)
+        self.assertIn('20%', findings[0]['message'])
+        self.assertEqual(self.send('post', f"{self.url}/cim/findings/{findings[0]['_id']}/waive",
+                                   {'reason': 'Growth figure confirmed with the seller.'}).status_code, 200)
+        approved = self.send('post', f'{self.url}/cim/approve')
+        self.assertEqual(approved.status_code, 200, approved.content)
         validity = self.client.get(self.url).json()['deal']['validity']
         self.assertEqual(validity['cim']['state'], 'current')
         self.assertEqual(validity['listing']['state'], 'stale')  # approved against the older CIM
@@ -145,27 +153,24 @@ class CimQaTest(CimTestBase):
         response = self.send('post', f'{self.url}/cim/findings/{major.id}/waive', {'reason': 'Admin thinks this is fine'})
         self.assertEqual(response.status_code, 403)
 
-    def test_design_direction_and_dedupe(self):
+    def test_no_broker_design_choice_and_unchanged_saves_are_not_rendered_again(self):
+        # The SOW excludes broker-selectable OM themes: the brand's colours apply; a design sent by an older page is ignored.
         self.make_ready()
         first = self.save_pages().json()['deal']['cim']
-        self.assertEqual((first['design'], len(first['designs'])), ('harbor', 6))
-        from unittest import mock
-        from .tests_cim import fake_pdf
-        with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(3)):
-            restyled = self.send('patch', f'{self.url}/cim', {'design': 'copper'})
+        self.assertNotIn('designs', first)
+        from .tests_cim import fake_renders
+        with fake_renders():
             same = self.send('patch', f'{self.url}/cim', {'design': 'copper'})
-        self.assertEqual(restyled.json()['deal']['cim']['number'], 2)
-        self.assertEqual(restyled.json()['deal']['cim']['design'], 'copper')
-        self.assertEqual(same.json()['deal']['cim']['number'], 2)
+        self.assertEqual(same.status_code, 200, same.content)
+        self.assertEqual(same.json()['deal']['cim']['number'], 1)
         self.assertIn('nothing to render again', same.json()['notice'])
-        self.assertEqual(self.send('patch', f'{self.url}/cim', {'design': 'neon'}).status_code, 400)
 
     def test_revision_category(self):
         self.make_ready()
         self.save_pages()
         from unittest import mock
-        from .tests_cim import fake_pdf
-        with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(3)):
+        from .tests_cim import fake_render
+        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
             body = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'On page 2 show the EBITDA margin'}).json()
         self.assertEqual(body['deal']['cim']['revisionRequests'][0]['category'], 'Financial presentation')
         self.assertEqual(self.send('post', f'{self.url}/cim/revisions',
@@ -208,6 +213,17 @@ class TierOverrideTest(ListingTestBase):
         cleared = self.send('post', self.tier_url, {'tierOverride': None}).json()['deal']['listings']
         self.assertEqual((cleared['tier'], cleared['tierOverride']), ('showcase', None))
         self.assertIsNone(ListingInfo.objects.get(listing__deal_id=self.deal['_id']).override_inputs_hash)
+
+    def test_an_admin_of_another_brand_is_only_a_broker_here(self):
+        from accounts.models import Membership
+
+        # The broker of this Website Closers deal also administers SellerForce: no admin powers over this deal.
+        Membership.objects.create(user=self.broker, organization=self.sf, role=Membership.Role.ADMIN)
+        evidence = self.upload_statement('broker-agreement.pdf', 'supporting')
+        body = {'tierOverride': 'diamond', 'reason': 'Owner approved Diamond placement in the engagement letter',
+                'evidenceFileId': evidence['_id']}
+        self.assertEqual(self.send('post', self.tier_url, body).status_code, 403)
+        self.assertEqual(self.send('post', f'{self.url}/launch/events', {'kind': 'admin_ack'}).status_code, 403)
 
     def test_open_price_uses_verified_sde(self):
         from collateral.listing_rules import tier

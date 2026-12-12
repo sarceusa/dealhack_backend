@@ -1,10 +1,11 @@
 from decimal import Decimal
+from unittest import mock
 
 from django.test import TestCase, override_settings
 
 from accounts.models import Organization, User
 from deals.models import Deal
-from operations.ai import AiBlocked, ai_complete
+from operations.ai import AiBlocked, MockProvider, ai_complete
 from operations.models import AiCacheEntry, AiCall, AiModel
 
 
@@ -48,6 +49,31 @@ class AiRoutingTest(TestCase):
         tiers = list(AiCall.objects.order_by('created_at').values_list('model__tier', 'succeeded'))
         self.assertEqual(tiers, [('local', False), ('premium', True)])
         self.assertGreater(AiCall.objects.get(succeeded=True).cost_usd, 0)
+
+    def test_a_retry_tells_the_model_why_its_reply_was_refused(self):
+        # The same prompt again tends to bring the same mistake (seen with a real model: a headline 10 characters too
+        # long, twice); the next attempt says what was wrong. A provider error is not the model's fault: no note.
+        prompts = []
+        original = MockProvider.complete
+
+        def complete(provider, model, system, prompt, task_type):
+            prompts.append(prompt)
+            if len(prompts) == 2:
+                raise RuntimeError('connection reset')
+            return original(provider, model, system, prompt, task_type)
+
+        refusals = iter(['the headline is 110 characters; it must be one line of at most 100', None, None])
+        with override_settings(AI_MAX_ATTEMPTS=3), mock.patch.object(MockProvider, 'complete', complete):
+            AiModel.objects.create(provider='mock', name='mock-2', tier='economy', allows_confidential=True,
+                                   benchmarks={'*': 1.0})
+            AiModel.objects.create(provider='mock', name='mock-3', tier='premium', allows_confidential=True,
+                                   benchmarks={'*': 1.0})
+            ai_complete('summary', 'Write the page.', deal=self.deal, validate=lambda text: next(refusals), use_cache=False)
+        self.assertEqual(prompts[0], 'Write the page.')
+        for later in prompts[1:]:
+            self.assertTrue(later.startswith('Write the page.\n\n'), later)
+            self.assertIn('the headline is 110 characters; it must be one line of at most 100', later)
+        self.assertEqual(len(prompts), 3)
 
     def test_hard_budget_blocks(self):
         AiModel.objects.filter(id=self.mock.id).update(input_usd_per_mtok=Decimal('100000'))

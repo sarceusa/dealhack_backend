@@ -39,6 +39,12 @@ def tier_inputs_hash(deal):
     return digest(tier_inputs(deal))
 
 
+def _computed_tier(deal):
+    from collateral.listing_rules import tier
+
+    return tier(deal)[0]
+
+
 def _intake(deal):
     missing = [label for label, value in (('company name', deal.company_name), ('owner name', deal.owner_name),
                                           ('owner email', deal.owner_email), ('industry', deal.industry),
@@ -162,6 +168,12 @@ def validity(deal):
         result['schedule'] = entry('stale', 'Listing content was re-approved after the launch was scheduled. Save the launch again.', 5)
     elif info and info.tier_override and info.override_inputs_hash != tier_inputs_hash(deal):
         result['schedule'] = entry('stale', 'Tier inputs changed since the administrative tier override. Confirm the tier again.', 5)
+    elif info and not info.tier_override and (computed := _computed_tier(deal)) != info.tier:
+        from collateral.admin_form import TIER_LABEL
+
+        result['schedule'] = entry('stale', f'The asking price or verified earnings changed: the BBS tier is now '
+                                            f'{TIER_LABEL.get(computed, computed)}. Save the launch again to update '
+                                            'the admin package.', 5)
     else:
         result['schedule'] = entry('current', f'{slot.period.upper()} on {slot.slot_date:%a %b %d, %Y}', 5)
 
@@ -210,13 +222,16 @@ def progress(deal, states=None):
             follow.append(BLOCK_LABEL[later])
         attention.append({'key': key, 'step': states[key]['step'], 'reason': states[key]['reason'],
                           'blocks': list(dict.fromkeys(follow))})
-    job = deal.jobs.filter(status__in=('failed', 'blocked')).order_by('-created_at').first()
+    # A failed email delivery is reported below, in plain words, as the email it is.
+    job = deal.jobs.filter(status__in=('failed', 'blocked')).exclude(kind='deliver_email').order_by('-created_at').first()
     if job and not deal.jobs.filter(kind=job.kind, status='succeeded', created_at__gt=job.created_at).exists():
         attention.append({'key': 'job', 'step': 3, 'reason': f'{job.kind} {job.status}: {job.error or "no detail"}'})
     failed = deal.emails.filter(status='failed').order_by('-created_at').first()
     if failed:
+        from operations.email import friendly_error
+
         attention.append({'key': 'email', 'step': 2 if failed.kind.startswith('interview') else 5,
-                          'reason': f'Email "{failed.subject}" failed: {failed.error or "no detail"}'})
+                          'reason': f'Email "{failed.subject}" was not sent: {friendly_error(failed.error) or "no detail"}'})
     return {
         'step': states[first]['step'] if first else STEP_COUNT,
         'stepCount': STEP_COUNT,

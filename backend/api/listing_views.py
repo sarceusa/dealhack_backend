@@ -4,7 +4,7 @@ from django.http import JsonResponse
 from collateral import listing_rules, listings, package
 
 from .interview_views import deal_response
-from deals.permissions import user_role
+from deals.permissions import deal_role
 
 from .views import ApiError, api_view, audit, get_deal, read_json
 
@@ -31,14 +31,89 @@ def listings_save(request, deal_id):
 
 
 @api_view('POST')
+def listings_generate(request, deal_id):
+    """GENERATE LISTING CONTENT / Regenerate draft: the AI writes the draft from the approved CIM (collateral.listing_
+    writer). Refused with {confirm: true} when the open draft has edits, unless {replace: true}."""
+    from collateral import listing_writer
+
+    deal = get_deal(request, deal_id)
+    data = read_json(request)
+    job = call(listing_writer.start, deal, bool(data.get('replace')))
+    if isinstance(job, JsonResponse):
+        return job
+    audit(request, 'listing.generate_requested', deal, {'job': str(job.id), 'replace': bool(data.get('replace'))})
+    state = listing_writer.writer_state(deal)
+    notices = {'done': 'The AI wrote the listing draft. Review and edit it before approval.',
+               'failed': state['message'], 'blocked': state['message']}
+    return deal_response(deal, notice=notices.get(state['state'], 'The AI is writing the listing draft…'))
+
+
+@api_view('POST')
+def listings_ai_edit(request, deal_id):
+    """The "Ask AI to change" box: the AI's version of one part of the draft, checked. Nothing is saved: the page
+    previews it and the broker applies it to the editor, which autosaves."""
+    from collateral import listing_writer
+    from operations.ai import quick_calls
+
+    deal = get_deal(request, deal_id)
+    data = read_json(request)
+    with quick_calls():  # inside the request: one try, no waiting out a rate limit
+        result = call(listing_writer.propose_edit, deal, data.get('target'), data.get('instruction'), data.get('text'))
+    if isinstance(result, JsonResponse):
+        return result
+    audit(request, 'listing.ai_edit_proposed', deal, {'target': result['target'],
+                                                      'instruction': ' '.join(str(data.get('instruction')).split())[:300]})
+    return JsonResponse(result)
+
+
+@api_view('POST')
 def listings_approve(request, deal_id):
     deal = get_deal(request, deal_id)
     listing = call(listings.approve, deal, request.user)
     if isinstance(listing, JsonResponse):
         return listing
-    audit(request, 'listing.approved', deal, {'version': listing.number, 'tier': listing.info.tier})
-    return deal_response(deal, notice='Listing content approved and locked. The Listing Info for Admin form is ready; '
-                                      'schedule the launch in the next step.')
+    schedule = listing.schedule
+    slot = schedule['slot']
+    audit(request, 'listing.approved', deal, {'version': listing.number, 'tier': listing.info.tier,
+                                              'slot': f'{slot.slot_date} {slot.period}' if slot else None,
+                                              'packageComplete': schedule['check']['complete'] if slot else None})
+    if slot is None:
+        notice = ('Listing content approved and locked. No email blast slot is free in the coming weeks, so none was '
+                  'reserved: choose a date in Step 5.')
+    else:
+        notice = ('Listing content approved and locked. ' + _package_notice(slot, schedule['email'], schedule['check'])
+                  + ' Change the date, channels or extra dates in Step 5; the package is then sent again, marked (Updated).')
+    return deal_response(deal, notice=notice)
+
+
+def _moved_notice(slot):
+    """"The PM email blast on … was already booked; AM on … was reserved instead." when the calendar moved it (5-11)."""
+    asked = getattr(slot, 'moved_from', None)
+    if not asked:
+        return ''
+    day, period = asked
+    return (f'The {period.upper()} email blast on {day:%a %b %d, %Y} was already booked; '
+            f'{slot.period.upper()} on {slot.slot_date:%a %b %d, %Y} was reserved instead.')
+
+
+def _package_notice(slot, email, check):
+    when = f'{slot.period.upper()} on {slot.slot_date:%a %b %d, %Y}'
+    reserved = _moved_notice(slot) or f'Email blast reserved for {when}.'
+    if not check['complete']:
+        return (f'{reserved} The admin package is incomplete, so it was not sent: '
+                + ' · '.join(f['message'] for f in check['missing']))
+    if email is None:
+        return (f'{reserved} No administrator address is configured for this brand, so the admin email was not sent; '
+                'download the Listing Info form instead.')
+    return f'{reserved} {_email_notice(email)}'
+
+
+def _email_notice(email):
+    """What happened to the admin email: sent now, or already sent and unchanged (never claimed as sent twice)."""
+    if getattr(email, 'unchanged', False):
+        return (f'The admin package is unchanged since the last email to {", ".join(email.recipients)}, '
+                'so it was not sent again.')
+    return f'Listing Info for Admin sent to {", ".join(email.recipients)}.'
 
 
 @api_view('PATCH')
@@ -48,18 +123,11 @@ def launch_save(request, deal_id):
     if isinstance(result, JsonResponse):
         return result
     launch, slot, form, email, check = result
+    moved = getattr(slot, 'moved_from', None)
     audit(request, 'launch.saved', deal, {'launch': launch.number, 'slot': f'{slot.slot_date} {slot.period}',
+                                          'movedFrom': f'{moved[0]} {moved[1]}' if moved else None,
                                           'packageComplete': check['complete']})
-    when = f'{slot.period.upper()} on {slot.slot_date:%a %b %d, %Y}'
-    if not check['complete']:
-        notice = (f'Email blast reserved for {when}. The admin package is incomplete, so it was not sent: '
-                  + ' · '.join(f['message'] for f in check['missing']))
-    elif email is None:
-        notice = (f'Email blast reserved for {when}. No administrator address is configured for this brand, '
-                  'so the admin email was not sent; download the Listing Info form instead.')
-    else:
-        notice = f'Email blast reserved for {when}. Listing Info for Admin sent to {", ".join(email.recipients)}.'
-    return deal_response(deal, notice=notice)
+    return deal_response(deal, notice=_package_notice(slot, email, check))
 
 
 @api_view('POST')
@@ -120,8 +188,8 @@ def relaunch_confirm(request, deal_id, area):
 @api_view('POST')
 def tier_override(request, deal_id):
     deal = get_deal(request, deal_id)
-    if user_role(request.user) not in ('admin', 'owner'):
-        raise ApiError('Only an administrator can override the BBS tier', status=403)
+    if deal_role(request.user, deal) not in ('admin', 'owner'):
+        raise ApiError('Only an administrator of this brand can override the BBS tier', status=403)
     info = call(listings.override_tier, deal, read_json(request), request.user)
     if isinstance(info, JsonResponse):
         return info
@@ -169,7 +237,7 @@ def launch_package(request, deal_id):
     elif email is None:
         notice = 'Package prepared. No administrator address is configured for this brand; download the form instead.'
     else:
-        notice = f'Package prepared and sent to {", ".join(email.recipients)}.'
+        notice = f'Package prepared. {_email_notice(email)}'
     return deal_response(deal, notice=notice)
 
 
@@ -179,14 +247,17 @@ def launch_blasts(request, deal_id):
     slot = call(listings.add_blast, deal, read_json(request), request.user)
     if isinstance(slot, JsonResponse):
         return slot
-    audit(request, 'launch.extra_blast_added', deal, {'slot': f'{slot.slot_date} {slot.period}'})
-    return deal_response(deal, notice=f'Extra email blast reserved for {slot.period.upper()} on {slot.slot_date:%a %b %d, %Y}.')
+    moved = getattr(slot, 'moved_from', None)
+    audit(request, 'launch.extra_blast_added', deal, {'slot': f'{slot.slot_date} {slot.period}',
+                                                      'movedFrom': f'{moved[0]} {moved[1]}' if moved else None})
+    return deal_response(deal, notice=_moved_notice(slot) or
+                         f'Extra email blast reserved for {slot.period.upper()} on {slot.slot_date:%a %b %d, %Y}.')
 
 
 @api_view('DELETE')
 def launch_blast(request, deal_id, slot_id):
     deal = get_deal(request, deal_id)
-    slot = call(listings.remove_blast, deal, slot_id)
+    slot = call(listings.remove_blast, deal, slot_id, request.user)
     if isinstance(slot, JsonResponse):
         return slot
     audit(request, 'launch.extra_blast_released', deal, {'slot': f'{slot.slot_date} {slot.period}'})

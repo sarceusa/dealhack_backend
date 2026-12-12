@@ -77,6 +77,11 @@ class Question(BaseModel):
     allow_na = models.BooleanField(default=True)
     kind = models.CharField(max_length=10, default='question')
     columns = models.JSONField(default=list, blank=True)
+    # Track A: the picture of an image block, and block settings: chartType (chart), anchorId (the row a block
+    # added outside the broker's editor follows), addedBy ('seller').
+    attachment = models.ForeignKey('deals.StoredFile', null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='interview_blocks')
+    settings = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = 'interviews_question'

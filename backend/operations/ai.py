@@ -81,6 +81,115 @@ def extract_json(text):
 
 # ---- providers ---------------------------------------------------------------------------------
 
+def _mock_page(data):
+    """A CIM page made only of its own facts (collateral.writer's request): the answers and research, or for the
+    Executive Summary the company description and the headlines of the pages before it, within the word limit. The
+    headline is the first sentence. Nothing is invented, so the writer's checks pass."""
+    texts = [f['answer'] for f in data.get('facts', [])] + [r['text'] for r in data.get('research', [])]
+    if not texts:
+        texts = [data.get('company', {}).get('description', '')] + [p['headline'] for p in data.get('pages', [])]
+    words, paragraphs = data['page'].get('maxWords', 200), []
+    for text in (' '.join(str(t).split()) for t in texts):
+        left = words - sum(len(p.split()) for p in paragraphs)
+        if text and left > 0:
+            paragraphs.append(' '.join(text.split()[:left]))
+    title = data['page']['title']
+    first = re.split(r'(?<=[.!?])\s', paragraphs[0])[0].rstrip('.!?') if paragraphs else title
+    headline = first if len(first) <= 100 else first[:100].rsplit(' ', 1)[0]
+    return {'headline': headline or title, 'paragraphs': paragraphs or [title], 'bullets': [],
+            'sources': [r['id'] for r in data.get('research', [])]}
+
+
+def _mock_edit(data):
+    """The interview editing box (interviews.ai_edit): one question at the end of the chosen (or last) section, asking
+    what the instruction says."""
+    sections = data.get('sections') or []
+    section = next((s for s in sections if s['name'] == data.get('focusSection')), sections[-1] if sections else None)
+    ask = ' '.join(str(data.get('instruction') or '').split()).rstrip('.?!') or 'Anything else a buyer should know'
+    return {'summary': 'Added one question at the end of the section.', 'operations': [{
+        'op': 'add', 'after': section['rows'][-1]['id'] if section and section['rows'] else None,
+        'section': section['name'] if section else 'General Information', 'kind': 'question',
+        'text': f'{ask[:1].upper()}{ask[1:]}?'}]}
+
+
+def _request(prompt):
+    """The JSON request after a prompt's first line (without the note ai_complete adds when it asks again)."""
+    body = prompt.split('\n', 1)[1] if '\n' in prompt else '{}'
+    return json.loads(body.split('\n\nYour previous reply could not be used')[0])
+
+
+# One fixed sentence per Company Overview section: the mock cannot write from facts the way a model does, and these
+# keep the Overview distinct from the Marketplace text, as the checks require.
+MOCK_SECTIONS = {
+    'intro': 'This {kind} business is offered to qualified buyers.',
+    'businessModel': 'Revenue comes from the business\'s {kind} sales.',
+    'sbaFinancing': 'The business is SBA pre-qualified.',
+    'digitalMarketing': 'Customers reach the business through its established channels.',
+    'operations': 'Daily operations follow documented processes.',
+    'growthOpportunities': 'A new owner can build on the current channels and offering.',
+    'brokerTakeaways': 'An established business with a documented handover.',
+    'summary': 'Ready for its next owner, this {kind} business has a documented handover.',
+}
+
+
+def _mock_listing(data):
+    """The listing writer (collateral.listing_writer). Marketplace: the opener, one sentence naming the business type,
+    then each CIM page's text as a paragraph (its own words, so nothing is invented); titles from the business type.
+    Overview: MOCK_SECTIONS for the sections asked for."""
+    kind = data.get('business', {}).get('type') or 'online'
+    if data.get('part') == 'overview':
+        return {'sections': {s['key']: MOCK_SECTIONS.get(s['key'], '').format(kind=kind) for s in data.get('sections', [])}}
+    opener = data.get('opener') or ''
+    paragraphs = [f'{opener} an established {kind} business.' if opener else f'An established {kind} business.']
+    for page in data.get('cim', []):
+        lines = [re.sub(r'^\s*(?:[-*•▪●–]|\d+[.)])\s+', '', line).strip() for line in str(page.get('text') or '').splitlines()]
+        text = ' '.join(' '.join(line for line in lines if line).split()[:80])
+        if text and sum(len(p) for p in paragraphs) + len(text) < 3600:
+            paragraphs.append(text if text[-1] in '.!?' else f'{text}.')
+    title = f'Established {kind} Business | Turnkey Operations'
+    return {'paragraphs': paragraphs, 'websiteTitle': title, 'bbsTitle': title,
+            'bbsSubtitle': 'Documented Processes | Growth Potential'}
+
+
+def _mock_listing_edit(data):
+    """The listing's "Ask AI to change" box: the text as sent (the mock cannot follow an instruction)."""
+    text = data.get('text')
+    return text if data.get('part') == 'titles' else {'text': text}
+
+
+# A reason or effect the facts rarely give (the writer is told not to add them); the mock Principal Editor flags these.
+SPECULATIVE = re.compile(r',?\s*\b(?:reflecting|driven by|indicating)\b[^.;\n]*', re.I)
+
+
+def _mock_review(data):
+    """The Principal Editor's review (collateral.editor): a Major finding for each reason the facts do not give."""
+    findings = []
+    for page in data.get('pages', []):
+        for match in SPECULATIVE.finditer(f"{page.get('headline') or ''}\n{page.get('body') or ''}"):
+            phrase = match.group(0).strip(' ,')
+            findings.append({'page': page['page'], 'severity': 'major',
+                             'problem': f'States a reason the facts do not give: "{phrase}".',
+                             'fix': f'Delete "{phrase}" and keep the facts of the sentence.'})
+    return {'findings': findings}
+
+
+def _mock_fix(data):
+    """The Principal Editor's corrections: unsupported reasons dropped, and every sentence with a figure it was told to
+    remove. Nothing is added."""
+    pages = []
+    for page in data.get('pages', []):
+        remove = [str(token) for token in page.get('remove') or []]
+        lines = []
+        for line in SPECULATIVE.sub('', page.get('body') or '').split('\n'):
+            kept = [s for s in re.split(r'(?<=[.!?])\s+', line) if not any(token in s for token in remove)]
+            lines.append(' '.join(kept))
+        fixed = {'page': page['page'], 'body': re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()}
+        if page.get('headline'):
+            fixed['headline'] = SPECULATIVE.sub('', page['headline']).strip()
+        pages.append(fixed)
+    return {'pages': pages}
+
+
 class MockProvider:
     """Deterministic local stand-in. Produces predictable output shaped like the real task results."""
 
@@ -96,10 +205,25 @@ class MockProvider:
             ])
         elif task_type == 'interview_prefill':
             text = json.dumps({'answers': []})  # never invents seller answers, not even in development
+        elif task_type == 'cim_revision_scope':  # every page is in scope
+            data = json.loads(prompt.split('\n', 1)[1])
+            text = json.dumps({'pages': [p['page'] for p in data['pages']]})
         elif task_type == 'cim_revision':
             data = json.loads(prompt.split('\n', 1)[1])
-            text = json.dumps({'page': data['page'],
-                               'body': f"{data['body']}\n\n[Mock revision applied: {data['instruction']}]"})
+            text = json.dumps({'pages': [{'page': p['page'], 'body': f"{p['body']}\n\n[Mock revision applied: {data['instruction']}]"}
+                                         for p in data['pages']]})
+        elif task_type == 'cim_write':
+            text = json.dumps(_mock_page(json.loads(prompt.split('\n', 1)[1])))
+        elif task_type == 'interview_edit':
+            text = json.dumps(_mock_edit(json.loads(prompt.split('\n', 1)[1])))
+        elif task_type == 'listing_write':
+            text = json.dumps(_mock_listing(_request(prompt)))
+        elif task_type == 'listing_edit':
+            text = json.dumps(_mock_listing_edit(_request(prompt)))
+        elif task_type == 'cim_editor_review':
+            text = json.dumps(_mock_review(json.loads(prompt.split('\n', 1)[1])))
+        elif task_type == 'cim_editor_fix':
+            text = json.dumps(_mock_fix(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'research_website':
             text = json.dumps({'findings': [], 'topics': []})  # never invents research
         elif task_type in WEB_SEARCH_TASKS:
@@ -187,8 +311,9 @@ class OpenAICompatibleProvider:
     limit raises TruncatedReply.
     """
     MAX_WAITS = 3
-    MAX_TOKENS = {'interview_tailoring': 1200, 'interview_prefill': 3000, 'cim_revision': 3000,
-                  'research_website': 2500, 'research_industry': 3000}
+    MAX_TOKENS = {'interview_tailoring': 1200, 'interview_prefill': 3000, 'cim_revision': 6000, 'cim_revision_scope': 400,
+                  'research_website': 2500, 'research_industry': 3000, 'cim_write': 3000, 'interview_edit': 3000,
+                  'cim_editor_review': 2500, 'cim_editor_fix': 3500, 'listing_write': 4000, 'listing_edit': 2500}
 
     def complete(self, model, system, prompt, task_type):
         if not settings.GROQ_API_KEY:
@@ -341,9 +466,12 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
     plan = models[:settings.AI_MAX_ATTEMPTS]
     if len(plan) < settings.AI_MAX_ATTEMPTS and not _QUICK.get():
         plan.append(plan[-1])  # a reply can be unusable by chance: one more try on the strongest model
+    refused = None  # why the last reply was refused: the next attempt says so (the same prompt brings the same mistake)
     for attempt, model in enumerate(plan, start=1):
         reason = f'attempt {attempt}: tier={model.tier}, cheapest compliant model for {task_type}' + (
             f' after: {errors[-1]}' if errors else '')
+        sent = prompt if refused is None else (f'{prompt}\n\nYour previous reply could not be used: {refused}. '
+                                               'Reply again in the same format and fix this.')
         fingerprint = hashlib.sha256('\x1f'.join([task_type, str(model.id), system, prompt]).encode()).hexdigest()
         cached = AiCacheEntry.objects.filter(fingerprint=fingerprint).first() if use_cache else None
         if cached and not (validate and validate(cached.output)):
@@ -364,8 +492,9 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
         _alive(job)
         running_for = _JOB.set(job)
         try:
-            text, input_tokens, output_tokens = provider.complete(model, system, prompt, task_type)
+            text, input_tokens, output_tokens = provider.complete(model, system, sent, task_type)
             problem = validate(text) if validate else None
+            refused = str(problem)[:500] if problem else refused
         except AiBlocked:
             raise
         except Exception as exc:  # provider/network error: record it and escalate

@@ -130,7 +130,11 @@ def save_upload(deal, upload, category, user=None, seller=False):
     """Validate and store one uploaded file privately with its SHA-256; returns the StoredFile.
 
     Rejects empty files, files over the category's size limit, a category that is full, and a file whose
-    content (SHA-256) is already on the deal."""
+    content (SHA-256) is already on the deal. A picture (category 'image') is checked and saved again without its
+    metadata (collateral.images.clean_picture); the same picture uploaded again returns the file already on the deal,
+    marked `reused`, so it can be placed again."""
+    from collateral.images import ImageError, clean_picture
+
     ext = Path(upload.name).suffix.lower()
     if ext not in UPLOAD_EXTENSIONS:
         raise ApiError(f'File type {ext or "(none)"} is not allowed')
@@ -140,6 +144,17 @@ def save_upload(deal, upload, category, user=None, seller=False):
     if upload.size > min(max_mb * 1024 * 1024, MAX_UPLOAD_BYTES):
         raise ApiError(f'File is larger than {max_mb} MB')
     live = deal.files.filter(deleted_at__isnull=True)
+    picture, mime_type, size = None, (upload.content_type or 'application/octet-stream')[:120], upload.size
+    if category == 'image':
+        try:
+            picture, mime_type = clean_picture(b''.join(upload.chunks()), ext)
+        except ImageError as exc:
+            raise ApiError(str(exc))
+        size = len(picture)
+        same = live.filter(category=category, sha256=hashlib.sha256(picture).hexdigest()).first()
+        if same:
+            same.reused = True
+            return same
     if live.filter(category=category, storage_key__isnull=False).count() >= max_count:
         raise ApiError(f'This deal already has {max_count} {category.replace("_", " ")} files. Remove one first.')
     storage_key = f'deals/{deal.id}/{uuid.uuid4().hex}{ext}'
@@ -147,7 +162,7 @@ def save_upload(deal, upload, category, user=None, seller=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     digest = hashlib.sha256()
     with open(target, 'wb') as out:
-        for chunk in upload.chunks():
+        for chunk in ([picture] if picture is not None else upload.chunks()):
             digest.update(chunk)
             out.write(chunk)
     duplicate = live.filter(sha256=digest.hexdigest()).first()
@@ -158,7 +173,7 @@ def save_upload(deal, upload, category, user=None, seller=False):
         with transaction.atomic():
             stored = StoredFile.objects.create(
                 deal=deal, category=category, original_name=Path(upload.name).name[:255], storage_key=storage_key,
-                mime_type=(upload.content_type or 'application/octet-stream')[:120], size_bytes=upload.size,
+                mime_type=mime_type, size_bytes=size,
                 sha256=digest.hexdigest(), uploaded_by=user, uploaded_by_seller=seller,
             )
             AuditEvent.objects.create(
@@ -513,15 +528,24 @@ def deal_files(request, deal_id):
         raise ApiError(f'Unsupported file category: {category}')
     stored = save_upload(deal, upload, category, user=request.user)
     notice = None
-    if category == 'financial' and Path(upload.name).suffix.lower() in ('.xlsx', '.csv'):
+    if getattr(stored, 'reused', False):
+        notice = f'This picture is already on the deal as "{stored.original_name}"; that copy is used.'
+    elif category == 'financial' and Path(upload.name).suffix.lower() in ('.xlsx', '.csv'):
         from deals.financials import import_spreadsheet
 
         notice = import_spreadsheet(deal, stored, request.user)
     deal.refresh_from_db()
     payload = {'file': serialize_file(stored), 'deal': serialize_deal(deal, detail=True)}
+    if category == 'image':
+        # The interview editor lays out a picture block from its upright size before the block is saved.
+        from collateral.images import picture_size
+
+        size = picture_size(stored)
+        if size:
+            payload['picture'] = {'_id': str(stored.id), 'width': size[0], 'height': size[1]}
     if notice:
         payload['notice'] = notice
-    return JsonResponse(payload, status=201)
+    return JsonResponse(payload, status=200 if getattr(stored, 'reused', False) else 201)
 
 
 # ---- listing references -----------------------------------------------------
@@ -585,6 +609,10 @@ def file_in_use(stored):
         return 'It is the source of a research finding. Remove or change that finding first.'
     if ListingInfo.objects.filter(override_evidence=stored).exists():
         return 'It is the evidence for a listing tier override.'
+    from interviews.models import Question
+
+    if Question.objects.filter(attachment=stored).exists():
+        return 'It is a picture in the Seller Interview. Remove the picture from the interview first.'
     return None
 
 

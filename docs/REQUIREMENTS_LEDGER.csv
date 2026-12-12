@@ -9,7 +9,7 @@ COST-03,Confidential-data provider controls,Implemented+Tested,choose_model conf
 COST-04,Model quality-cost benchmark,Partial,AiModel.benchmarks used as min_score gate,Benchmark OM and real runs
 COST-05,Dynamic escalation and bounded retries,Implemented+Tested,validate()-driven escalation; AI_MAX_ATTEMPTS; tests_ai,
 COST-06,Caching and context discipline,Implemented+Tested,AiCacheEntry fingerprint cache; tests_ai,
-COST-07,Per-job cost and transparency,Implemented+Tested,AiCall row per attempt with tokens/cost/routing_reason,
+COST-07,Per-job cost and transparency,Partial,"AiCall row per attempt with tokens/cost/routing_reason; owner console spend by deal, task and month. No per-agent or per-workflow view yet (audit 2026-12-10, C-4)",
 COST-08,Budget controls and alerts,Partial,Per-deal hard limit blocks (tests_ai); alerts not built,Budget figures from client
 COST-09,Monthly optimization and regression,Not started,,Production usage data
 COST-10,Shared cost requirements,Partial,see COST-01,
@@ -24,11 +24,11 @@ FIN-04,Financial dashboard,Implemented+Tested,"Review states, conflicts with res
 FIN-05,Reconciliation gate,Implemented+Tested,deals/financials.reconcile; tests_financials,
 FIN-06,Completeness score,Implemented+Tested,GET readiness canStartCim; CIM refuses without it (tests_cim),
 GOV-01,Baseline scope,Partial,This ledger,
-GOV-02,Design-first gate,Done,Design direction approved by client,
+GOV-02,Design-first gate,Partial,The client reviewed the design through Step 2 and asked for changes; Steps 3-6 have not been walked with him. Corrected 2026-12-11 (was Done),Client walkthrough of Steps 3-6
 GOV-03,Acceptance ledger,Implemented,This file,
 GOV-04,Approval gates,Implemented+Tested,"Interview approve, CIM approve (enforce_publishable), listing approve (blocking issues)",
 GOV-05,Cost governance,Partial,see COST-*,
-GOV-06,Evidence-based completion,Partial,96 automated tests on PostgreSQL; screenshots pending,
+GOV-06,Evidence-based completion,Partial,"Automated backend suite on PostgreSQL (count in docs/TEST_PLAN.md), frontend node tests, browser end-to-end test e2e/run.py with screenshots",Client acceptance
 GOV-07,Source inventory,Implemented,"import_question_library (38), parse_listing_examples (50), import_approved_copy (50)",
 GOV-08,Design inventory,Partial,legacy_react_client,
 IMG-01,Image pipeline,Partial,"Company-supplied/authorized images on cover or page with private provenance (collateral/images.py, CimImageTest)",Free commercial-use image search needs an image provider
@@ -40,22 +40,22 @@ INT-04,Interview editor,Implemented+Tested,"PATCH interview, Word export/import 
 INT-05,Interview editorial QA,Not started,,AI provider keys
 INT-06,Follow-up interview,Implemented+Tested,"deals/completeness.py followup_candidates/add_followups (open, unconfirmed prefill, answer < 25 chars) -> ""Follow-up questions"" section, interview reopens; step 2 panel after submission (components/FollowupPanel.jsx); CompletenessTest",
 LST-01,Marketplace content,Implemented+Tested,"collateral/listing_rules.py: 4,000 chars, prose only, no URLs (tests_listings)",
-LST-02,Company Overview,Implemented+Tested,Required sections checked; SBA optional,
-LST-03,Copy quality,Partial,Anonymity scan (company/domain/owner); AI editor not connected,AI provider keys
+LST-02,Company Overview,Implemented+Tested,"Sections per business type: optional Intro first, Business Model and SBA optional; traditional businesses get optional Marketing & Customers; Overview 40%+ similar to the Marketplace blocks (listing_rules.overview_sections; tests_listing_writer ListingCheckTest)",
+LST-03,Copy quality,Partial,"Anonymity scan (company, domain, owner, distinctive terms, fragments); headings block; SBA, trademark, negative wording and disclaimer warnings (tests_listing_writer)",Client's SBA rules and AEO standard
 LST-04,Title limits,Implemented+Tested,140/70/70 + BBS-from-website warning; DB check constraints,
-LST-05,Admin listing form,Implemented+Tested,collateral/admin_form.py matches client template; emailed on launch,Admin email address
-LST-06,Tier rule,Implemented+Tested,quality.bbs_tier_code (>$7M or open price >$2M earnings = Diamond),
-LST-07,Calendar data,Partial,"LocalCalendar, no double booking, next-slot suggestion; month view GET deals/<id>/calendar hides other brokers' deals; reservation history (tests_phase2)",Google Sheet ID + service account
-LST-08,Deal representation,Implemented,Representation table from 50 examples; overridable per brand,Confirm mapping
+LST-05,Admin listing form,Implemented+Tested,"collateral/admin_form.py: blast line as in the approved emails (""Dec 4th""), all blast dates, Asking Price: Open, brand line, channels with etc. only for the full default list; recomputed tier; emailed on APPROVE LISTING CONTENT (tests_admin_package, tests_calendar_auto). Corrected 2026-12-11: the earlier format matched 2 of the 50 approved emails",Admin and owner email addresses
+LST-06,Tier rule,Implemented+Tested,"quality.bbs_tier_code (>$7M or open price >$2M earnings = Diamond); recomputed when the package is prepared, schedule stale after a price change (TierRefreshTest)",
+LST-07,Calendar data,Partial,"LocalCalendar: no double booking; a taken slot moves to the next free one (same day's other period first); approval reserves the next free slot; month view hides other brokers' deals; reservation history (tests_calendar_auto, tests_phase2)",Google Sheet ID + service account + slot rules (Q4)
+LST-08,Deal representation,Partial,"Representation table from the 50 examples (our nouns cover 36/50, specialty lines 47/50); brand line settable per brand. Corrected 2026-12-11 (was Implemented)",Confirm mapping (Q5)
 LST-09,Brand-specific marketing,Not started,,Brand guides
-OM-01,OM narrative,Partial,Broker-entered pages + targeted AI revision (mock),AI keys + benchmark OM
-OM-02,Brand variants,Partial,Theme colours from organization.listing_rules.cim_theme,Brand templates
-OM-03,Page design,Partial,Generic 16:9 template (collateral/pptx_builder.py),Benchmark OM
+OM-01,OM narrative,Partial,"AI writer per narrative page (job cim_write) with figures checked against the sources; targeted revisions per page or whole CIM (tests_cim_writer, tests_cim_foundation)",Approved AI provider + benchmark OM (Q15)
+OM-02,Brand variants,Partial,Brand colours and logo from the owner console (theme_for reads writing_rules.cimTheme); Important Notice and About Us text per brand (tests_cim_outline),Brand kit: logos and fonts
+OM-03,Page design,Partial,"House outline: cover, notice, contents, dividers, KPI tiles, P&L and SDE tables, native charts, Q&A appendix (collateral/outline.py; tests_cim_outline, tests_cim_financial_pages)",Benchmark approval (Q15)
 OM-04,Editable output,Implemented+Tested,python-pptx editable PPTX stored per version,
 OM-05,Buyer-facing standards,Partial,enforce_publishable gates,
 OM-06,Visual QA,Implemented+Tested,Geometry checks + LibreOffice PDF + page PNGs; slide-count check (RealRenderTest),
-OM-07,Principal Editor,Not started,,AI keys
-OM-08,Revision controls,Implemented+Tested,Targeted page revision -> new version; approved versions locked by trigger,
+OM-07,Principal Editor,Partial,"Deterministic checks on the rendered PDF (safe area, fonts, placeholders, internal text, figures) + AI content review, at most 2 correction rounds; approval waits for the review (tests_cim_editor)",Vision review of page images (B6)
+OM-08,Revision controls,Implemented+Tested,Targeted page revision -> new version; a Whole CIM revision revises each affected page; approved versions locked by trigger (tests_cim_foundation). Corrected 2026-12-11: Whole CIM used to change only the last page,
 OPS-01,Agent model routing,Implemented+Tested,operations/ai.py,
 OPS-02,Background tasks,Implemented+Tested,Job registry + Celery; JOBS_INLINE in dev/tests,
 OPS-03,Software developer agent,Not started,,
@@ -64,7 +64,7 @@ OPS-05,Learning,Partial,Approved copy examples imported for few-shot use,
 OPS-06,Approval deployment,Not started,,
 OPS-07,No infinite loops,Implemented+Tested,Bounded attempts; no resend of unknown email outcome,
 PORT-01,Broker access,Implemented+Tested,Session login + CSRF + MFA (tests_mfa),
-PORT-02,Admin/owner access,Implemented+Tested,"Owner creates administrators and brands; administrators manage the brokers of their brands (D36/D37); MembershipRoleTest; MFA_REQUIRED_ROLES setting",Which roles need MFA; confirm role definitions
+PORT-02,Admin/owner access,Implemented+Tested,Owner creates administrators and brands; administrators manage the brokers of their brands (D36/D37); MembershipRoleTest; MFA_REQUIRED_ROLES setting,Which roles need MFA; confirm role definitions
 PORT-03,Seller access,Implemented+Tested,Hashed 14-day token links; 404/410 (tests_seller),
 PORT-04,Deal creation,Implemented+Tested,POST deals with website normalisation and files,
 PORT-05,Workspace lifecycle,Implemented+Tested,Stages intake>interview>cim>listing>admin; relaunch,
@@ -77,7 +77,7 @@ PORT-11,Admin correction box,Implemented+Tested,ChangeProposal flow proposed -> 
 PORT-12,Settings,Implemented+Tested,"Settings page: name, time zone (zoneinfo), notification preference email_app/app/none; MFA endpoints; NotificationTest.test_settings_validation",Notification emails need an email provider (Q10)
 QNA-01,Buyer Q&A,Implemented+Tested,"collateral/qa.py: up to 60 items, fact-check status, anonymity scan, approval freezes version + DOCX; Buyer Q&A tab; BuyerQaTest",
 REL-01,Relaunch workspace,Implemented+Tested,POST relaunch -> Launch n+1 (tests_listings),
-REL-02,Relaunch outputs,Implemented+Tested,New listing version + new admin form/email for the relaunch,
+REL-02,Relaunch outputs,Implemented+Tested,"New listing version (AI draft or broker copy, below 60% similar) + its own blast slot, admin form and ""(Relaunch)"" email on approval (tests_calendar_auto, tests_listings, e2e/run.py)",
 REL-03,Conditional OM refresh,Implemented+Tested,"collateral/relaunch.plan: areas financials/operations/ownership/price; price-only keeps the CIM; other areas withdraw it; financials reopen for review; operations/ownership reopen interview answers until confirmed (tests_phase2, tests_listings)",
 RES-01,Company research,Partial,"Manual research by topic (8 topics) with source URL or uploaded document, verification and review hash; internal evidence shown separately; Research tab; ResearchTest",Research provider + AI keys for automatic research
 RES-02,Research provenance,Implemented+Tested,"ResearchItem topic, source URL or source_file, retrieved date (not future), added_by, verified_by; verified findings listed on the CIM step",
@@ -85,18 +85,18 @@ RES-03,Research validation,Implemented+Tested,"Topic status Verified / Sourced a
 SEC-01,Confidentiality,Partial,"Private media, hashed tokens, Fernet MFA secrets, confidential-only models",Security review
 SEC-02,Storage and resilience,Partial,deploy/backup.sh + restore_drill.sh written; not executed,Droplet access
 TST-01,Historical benchmarks,Partial,Reference libraries imported (50/50/38),Benchmark OM
-TST-02,Full journey,Partial,API-level journey covered by tests; browser walkthrough pending,
+TST-02,Full journey,Partial,"Browser end-to-end test of Steps 1-6 (e2e/run.py: create, edit, send, client finishes, financials, CIM, listing, admin package, relaunch, saved emails); local run 2026-12-11: 62 checks passing; not in CI yet",Google Sheets step (Q4); CI runner with Chrome and LibreOffice
 TST-03,Proof log,Partial,This ledger + test output,
 TST-04,Launch exit gate,Not started,,
 REL-04,Relaunch copy re-wording,Implemented+Tested,"listing_rules.similarity (word-trigram Jaccard): Marketplace and Overview must be under 60% similar to the prior launch; editorial comparison table (tests_phase2, tests_listings)",
-LST-09,Figures in verified sources,Implemented+Tested,"listing_rules.fact_figures: figures not found in approved financials, interview answers, CIM pages or description produce a warning (tests_phase2)",
+LST-10,Figures in verified sources,Implemented+Tested,"listing_rules.fact_figures: figures not found in approved financials, interview answers, CIM pages or description produce a warning (tests_phase2)",
 LNC-01,Launch states and admin events,Implemented+Tested,8-row launch ladder; admin acknowledgement and publication bound to the package hash; renewal from controlled list (tests_phase2),
-PORT-12,Seller finish flow,Implemented+Tested,"Section navigation, Next outstanding, Not applicable needs a reason, FINISH lists outstanding (409), exact thank-you text; invite states with re-send required (tests_phase2)",
+PORT-13,Seller finish flow,Implemented+Tested,"Section navigation, Next outstanding, Not applicable needs a reason, FINISH DOCUMENT lists outstanding (409), exact thank-you text; invite states with re-send required (tests_phase2). Renumbered 2026-12-11 (was a second PORT-12)",
 NOT-01,In-app notifications,Implemented+Tested,operations.Notification created from AuditEvent post_save (operations/notifications.py RULES); actor excluded; pref none suppresses; bell with unread count; Notifications page; NotificationTest,
 OWN-01,Owner decisions,Implemented+Tested,"operations.OwnerDecision seeded OD-17, OD-18, Q1-Q13; decide/reopen in Owner console; OwnerConsoleTest",
 OWN-02,Owner audit review,Implemented+Tested,Owner console audit tab: latest 200 AuditEvents filtered by deal/action,
-OWN-03,Learning from revisions,Implemented+Tested,CIM revision categories in >= 2 deals become candidates; propose -> ChangeProposal with occurrences; OwnerConsoleTest.test_learning_threshold,
-OWN-04,Cost dashboard and budgets,Implemented+Tested,AiCall spend by deal/task/month; brand default hard limit (Organization.budget_rules.dealHardUsd) enforced in operations/ai.hard_limit; per-deal limits; OwnerConsoleTest.test_costs_and_budgets,Budget figures (Q9)
+OWN-03,Learning from revisions,Partial,"CIM revision keyword categories in >= 2 deals become candidates; propose -> ChangeProposal with occurrences (OwnerConsoleTest.test_learning_threshold). Not yet: classification as company/industry/brand/platform, fixed-template proposals only. Corrected 2026-12-11",
+OWN-04,Cost dashboard and budgets,Partial,No per-agent or per-workflow breakdown yet (corrected 2026-12-11). Built:AiCall spend by deal/task/month; brand default hard limit (Organization.budget_rules.dealHardUsd) enforced in operations/ai.hard_limit; per-deal limits; OwnerConsoleTest.test_costs_and_budgets,Budget figures (Q9)
 P4-01,Edit intake after creation and regenerate the interview (answers kept where the question matches),Implemented+Tested,PATCH deals/<id>; POST interview/regenerate; tests_phase4 IntakeEditTest/RegenerateTest,
 P4-02,Duplicate deal warning before creating a deal,Implemented+Tested,GET deals/duplicates; CreateDeal.jsx; tests_phase4 DuplicateTest,
 P4-03,"Upload rules (empty, size/count per category, duplicate content) and Documents page with soft delete",Implemented+Tested,api/views.py save_upload/deal_file; Documents.jsx; tests_phase4 UploadRulesTest/DocumentsTest,
@@ -111,3 +111,14 @@ P4-11,"Launch: Prepare package and package history, extra blast dates, holidays,
 P4-12,"Admin: invite users, email detail and manual retry, brand domain/opener/channels, owner approval for brand rules, deal registry, production overview, representation editor",Implemented+Tested,api/console_views.py; Management.jsx; tests_phase4 AdminPhase4Test/BrandProposalMergeTest,Real SMTP (Q10)
 P4-13,"Owner: global overview, system health, SOW ledger with CSV, client workflow rules, rejection note, deal export / import as new copy",Implemented+Tested,"api/owner_views.py, operations/backup.py; Owner.jsx; tests_phase4 OwnerPhase4Test",
 P4-14,"Unsaved-changes banner, leave-page warning and autosave on financials, listing and brand settings",Implemented,lib/save.js; UnsavedBanner in components/UI.jsx (UI only; covered by the browser walkthrough),
+WF-01,Exact button labels from the workflow email,Implemented+Tested,"SEND INTERVIEW TO CLIENT, REVIEW CIM, FINISH DOCUMENT, EDIT & DOWNLOAD CIM, REGENERATE CIM, APPROVE CIM, GENERATE LISTING CONTENT, APPROVE LISTING CONTENT, RELAUNCH DEAL (browser checks; e2e/run.py)",
+WF-02,Deal statuses named in the workflow email,Implemented+Tested,"deals/status.py: Interview Generated, Interview Edited, Interview Sent to Client, Client Completing Interview, Interview Submitted, Financials Ready, CIM in Development, CIM Ready for Review, then CIM Approved, Listing Content Approved, Launched; one status pill on every deal screen (tests_status)",
+WF-03,Sent button shows the real acceptance time,Implemented+Tested,"Green ""✓ SENT · time"" only after the email provider accepted the email; a failure shows Interview Not Sent with the reason; the broker's own preview is not counted as opened (tests_status, tests_seller, lib/invite.test.js)",Email provider (Q10); no delivery webhook so Delivered is never claimed
+WF-04,CIM ready within 15 minutes with the real status,Implemented+Tested,"The CIM writer shows its real step and the time against the 15-minute target, and says when it is late (lib/cimWriter.js and its test)",Confirm goal or acceptance criterion
+WF-05,24-hour listing reminder recipients,Implemented+Tested,"Broker, owner and administrators, only when a listing draft exists; run_scheduled in production (tests_admin_package, tests_phase4, tests_scheduler)",Owner and admin addresses (Q3)
+WF-06,Admin email contents,Implemented+Tested,"To administrators and owner, broker in copy; copy text, all blast dates, links to Steps 5, 2 and 3, DOCX attached; provider errors in plain words (tests_admin_package, e2e/run.py)",Email provider (Q10)
+WF-07,AI editing boxes,Implemented+Tested,Interview Edit with AI (tests_interview_ai_edit) and listing Ask AI to change with a checked preview (tests_listing_writer AiEditTest),Approved AI provider (Q7)
+WF-08,Generate listing content,Implemented+Tested,"collateral/listing_writer.py: AI Marketplace Content, titles and Company Overview from the approved CIM, started on APPROVE CIM, anonymous by construction, checked before saving (tests_listing_writer)",Approved AI provider (Q7)
+WF-09,Calendar step on listing approval,Implemented+Tested,APPROVE LISTING CONTENT reserves the next free blast slot and emails the package; a taken slot moves to the next free one; changes re-send it marked (Updated) (tests_calendar_auto),
+WF-10,Google Sheets calendar write and read-back,Not started,Seam ready: collateral/calendar.calendar_for; the Calendar write confirmation row says the Sheet is not connected,Service account + sheet layout + slot rules (Q4)
+WF-11,Browser end-to-end test of the workflow,Implemented+Tested,e2e/run.py + e2e/flow.mjs: headless Chrome on a throwaway database with mock AI; saved emails checked (e2e/README.md). Local run 2026-12-11: 62 checks passing,Sheets step (WF-10); CI runner with Chrome and LibreOffice

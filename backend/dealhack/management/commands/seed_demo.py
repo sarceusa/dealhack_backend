@@ -542,8 +542,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--password', required=True, help='One shared password for every demo account (min. 12).')
+        parser.add_argument('--no-deals', action='store_true',
+                            help='Accounts and brand settings only (the browser end-to-end test creates its own deal).')
 
-    def handle(self, *args, password, **options):
+    def handle(self, *args, password, no_deals=False, **options):
         name = connection.settings_dict['NAME']
         if 'demo' not in name:
             raise CommandError(f'Refusing to seed "{name}": the database name must contain "demo".')
@@ -554,14 +556,29 @@ class Command(BaseCommand):
         if Deal.objects.exists():
             raise CommandError(f'"{name}" already has deals; drop and recreate it first.')
         with override_settings(ALLOWED_HOSTS=['*'], JOBS_INLINE=True, JOBS_INLINE_BACKGROUND=False, CIM_AUTODRAFT=False,
+                               LISTING_AUTODRAFT=False,  # each deal's listing copy is set below, never AI-written
                                EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+            self.brand_text()
             users = self.make_people(password)
-            for deal in DEALS:
+            for deal in [] if no_deals else DEALS:
                 self.make_deal(deal, users, password)
         self.write_accounts(password)
         self.stdout.write(self.style.SUCCESS(f'Demo data ready in "{name}".'))
 
     # ---- helpers ----------------------------------------------------------------------------------------------
+    def brand_text(self):
+        """Every CIM carries the brand's Important Notice and About Us text (owner console); a brand without them gets a
+        generic demo wording, so the seeded CIMs can be approved. Text an owner already set is kept."""
+        for org in Organization.objects.all():
+            rules = dict(org.writing_rules or {})
+            rules.setdefault('cimNotice', 'This memorandum is confidential. It is provided only to help a qualified buyer '
+                                          'evaluate a possible purchase and may not be shared without written consent.')
+            rules.setdefault('cimAbout', f'{org.name} is a business brokerage that represents owners of online and '
+                                         'traditional companies.')
+            if rules != (org.writing_rules or {}):
+                org.writing_rules = rules
+                org.save(update_fields=['writing_rules'])
+
     def make_people(self, password):
         users = {}
         for role, slug, email, full in PEOPLE:
@@ -577,6 +594,11 @@ class Command(BaseCommand):
                     org.email_recipients = {**(org.email_recipients or {}), 'admin': [email]}
                     org.save(update_fields=['email_recipients', 'updated_at'])
             users[email.split('@')[0]] = (user, email)
+        # The owner (leadership) receives every brand's Listing Info for Admin with the admins (owner console field).
+        owners = [email for role, _, email, _ in PEOPLE if role == 'owner']
+        for org in Organization.objects.all():
+            org.email_recipients = {**(org.email_recipients or {}), 'owner': owners}
+            org.save(update_fields=['email_recipients', 'updated_at'])
         return users
 
     def client_for(self, email, password):

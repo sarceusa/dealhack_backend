@@ -61,6 +61,10 @@ if 'test' in _sys.argv:
 # ---- Email (provider-independent outbox; set EMAIL_BACKEND/SMTP vars when the client picks a provider) ----
 EMAIL_BACKEND=os.environ.get('EMAIL_BACKEND','django.core.mail.backends.filebased.EmailBackend' if DEBUG else 'django.core.mail.backends.smtp.EmailBackend')
 EMAIL_FILE_PATH=os.environ.get('EMAIL_FILE_PATH',str(PRIVATE_MEDIA_ROOT/'outbox'))
+# False when the backend emails no one (the development file outbox, memory, console, dummy): the app then never says
+# an email was sent, only that it was saved. EMAIL_DELIVERS=1/0 overrides it.
+EMAIL_DELIVERS=os.environ.get('EMAIL_DELIVERS','')=='1' if os.environ.get('EMAIL_DELIVERS') else not any(
+    f'.backends.{name}.' in EMAIL_BACKEND for name in ('filebased','locmem','console','dummy'))
 EMAIL_HOST=os.environ.get('EMAIL_HOST','localhost')
 EMAIL_PORT=int(os.environ.get('EMAIL_PORT','587'))
 EMAIL_HOST_USER=os.environ.get('EMAIL_HOST_USER','')
@@ -87,8 +91,6 @@ MFA_REQUIRED_ROLES=[x.strip() for x in os.environ.get('MFA_REQUIRED_ROLES','').s
 
 # ---- AI providers. "mock" runs locally with no network; real providers need keys AND an approved AiModel row. ----
 AI_PROVIDERS_ENABLED=[x.strip() for x in os.environ.get('AI_PROVIDERS_ENABLED','mock').split(',') if x.strip()]
-ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
-AI_TAILOR_INTERVIEWS=os.environ.get('AI_TAILOR_INTERVIEWS','1')=='1'
 if 'test' in _sys.argv:
     AI_PROVIDERS_ENABLED=['mock']  # tests never call an external AI service, whatever .env says
 ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
@@ -106,4 +108,5 @@ AI_MAX_ATTEMPTS=int(os.environ.get('AI_MAX_ATTEMPTS','3'))
 SOFFICE_PATH=os.environ.get('SOFFICE_PATH','')
 SOFFICE_PROFILE_ROOT=os.environ.get('SOFFICE_PROFILE_ROOT','')
 CIM_AUTODRAFT=os.environ.get('CIM_AUTODRAFT','1')=='1'  # queue the first CIM draft when interview + financials are approved
+LISTING_AUTODRAFT=os.environ.get('LISTING_AUTODRAFT','1')=='1'  # write the first listing draft when the CIM is approved
 BACKUP_STATUS_FILE=os.environ.get('BACKUP_STATUS_FILE','')  # deploy/backup.sh touches this file after a successful backup (System health)

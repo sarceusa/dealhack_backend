@@ -243,6 +243,10 @@ def compute_period(row, addbacks):
             'adjustedEbitda': adjusted_ebitda, 'addbacks': adj_ebitda + adj_sde, 'conflicts': conflicts}
 
 
+# A removed prototype button saved fictional figures with this source note; they block approval wherever they remain.
+SAMPLE_NOTE = 'Sample extraction'
+
+
 def reconcile(rows):
     """Row-level blocking reasons; empty means the figures themselves are usable."""
     reasons = []
@@ -273,6 +277,8 @@ def reconcile(rows):
             reasons.append(f'{y}: enter SDE / EBITDA.')
         if not r['brokerVerified']:
             reasons.append(f'{y}: the broker has not verified these figures against the source statements.')
+        if str(r.get('sourceNote') or '').startswith(SAMPLE_NOTE):
+            reasons.append(f'{y}: these are sample (fictional) figures; enter the figures from the statements.')
     return reasons
 
 

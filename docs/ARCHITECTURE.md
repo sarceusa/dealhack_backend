@@ -43,7 +43,7 @@ Existing React source is stored under `legacy_react_client/` as a visual/referen
 No predetermined cheap/free/premium percentages. Required task benchmark threshold, contract/protection validation, accuracy/cost/latency measurements and data sensitivity determine the permitted model. Prevent confidential input to endpoints whose terms permit training/reuse or retention beyond approval. Inference calls require source retention policy, audit and budget ceilings. Fail closed when no approved model passes the task benchmark.
 
 ## What is not yet shipped
-Full CRUD/role permissions for deals; private authenticated file-streaming; MIME/virus checks; seller link issuance; complete interviews; financial reconciliation; external research; PPTX full layout/render/visual QC; provider email; actual backup encryption and restore tests; Sheets integration; staging deployment. These are explicit acceptance gates, not cosmetic polish.
+As of 2026-12-11: virus checks on uploads; a production email provider (the outbox and its adapter are built); a vision review of the rendered CIM pages; scheduled backups to the owner's encrypted off-server repository (`deploy/backup.sh`, restic) and restore tests; the Google Sheets calendar (waiting for the client's access and slot rules); staging deployment; the browser end-to-end test in CI. These are explicit acceptance gates, not cosmetic polish.
 
 ## Implemented modules (December 2026)
 
@@ -54,11 +54,28 @@ Full CRUD/role permissions for deals; private authenticated file-streaming; MIME
 | Seller portal | `api/seller_views.py` | Token-scoped, no login; required-question gate on submit. |
 | Financials | `deals/financials.py` | Versioned reviews, deterministic reconciliation, CSV/XLSX extraction. |
 | CIM | `collateral/cim.py`, `pptx_builder.py`, `render.py` | PPTX → LibreOffice PDF → page PNGs as a job; targeted revisions; approval through `enforce_publishable`. |
-| Listings | `collateral/listing_rules.py`, `listings.py`, `admin_form.py`, `calendar.py` | Checks, approval, admin form, slot reservation, admin email, relaunch, 24-hour reminder (beat). |
-| Jobs | `dealhack/tasks.py` | `@handler(kind)` registry; inline in development/tests, Celery in production. |
-| Email | `operations/email.py` | Deduplicated outbox; no blind resend. |
+| Listings | `collateral/listing_rules.py`, `listings.py`, `admin_form.py`, `calendar.py` | Checks, approval, admin form, slot reservation, admin email, relaunch, 24-hour reminder (scheduler). |
+| Listing writer | `collateral/listing_writer.py` | AI draft of the Marketplace Content, titles and Company Overview (job `listing_write`) and the "Ask AI to change…" box (`listing_edit`). |
+| Jobs | `dealhack/tasks.py` | `@handler(kind)` registry; inline in development/tests (slow kinds in a thread), Celery in production; `run_scheduled` recovers stale jobs. |
+| Email | `operations/email.py` | Deduplicated outbox with stored-file attachments; no blind resend; provider errors shown in plain words. |
 | AI | `operations/ai.py` | Routing, budget, cache, ledger; `mock` provider until keys are approved. |
 | MFA | `accounts/mfa.py` | TOTP with Fernet-encrypted secrets. |
 | Reference data | `dealhack/reference_parsing.py` + management commands | Reads client folders at run time; nothing confidential in git. |
 
 Adapters waiting for client credentials: SMTP/email provider (`EMAIL_*`), AI providers (`AI_PROVIDERS_ENABLED`, keys, `AiModel` rows), Google Sheets calendar (`collateral/calendar.calendar_for`).
+
+### Listing writer (Step 4)
+- **Trigger:** APPROVE CIM queues `listing_write` when there is no draft or only an untouched AI draft (`LISTING_AUTODRAFT`). GENERATE LISTING CONTENT / "Regenerate draft" start it too; the latter asks first when the broker has edited the draft.
+- **Inputs:** the approved CIM's narrative pages and key figures, the business type, price and description, and the brand opener. Every identifier (company, website, owner, distinctive terms, name fragments) is replaced by a neutral phrase before anything is sent, so the copy is anonymous by construction. The 50 approved examples are never sent to a model; the prompts carry a structure guide in our own words.
+- **Two calls:** (1) Marketplace Content and titles, (2) Company Overview sections, told not to repeat (1). Each reply must pass `listing_rules.check` and contain no figure missing from the sources; a refused reply is retried with the reason. The draft is saved with `overview['_generated'] = {at, job, hash}`, so an untouched AI draft can be told from a broker's edit.
+- **Edit box:** `POST deals/<id>/listings/ai-edit` returns a checked preview for one part (Marketplace, titles or one section); the page applies it to the editor, which autosaves.
+
+### Admin step and calendar (Step 5)
+- **APPROVE LISTING CONTENT starts the admin step** (`listings._schedule_on_approval`): the launch keeps its reserved email blast (a re-approval) or takes the brand's next free slot; the Listing Info for Admin (DOCX) is built and emailed to the admins and the owner, broker in copy, with the copy text, all blast dates, links to Steps 2, 3 and 5, and the DOCX attached (`EmailMessage.attachments`). Changing the date, channels or extra dates in Step 5 sends it again marked "(Updated)"; the same package is never sent twice in a row (fingerprint of the form lines and the copy).
+- **A taken slot moves** (`LocalCalendar._create`): the other period of that day first, then the next business days (brand holidays and time zone apply); the page says which slot was reserved instead. The database constraint `no_double_booking` is the lock between deals; `SlotTaken` only when nothing is free within 60 business days. A booked afternoon today never moves to this morning.
+- **One request at a time per deal:** approval, every Step 5 change and relaunch first lock the deal row (`listings._lock_deal`), so a double click or a second tab waits and then reads the first request's result.
+- **What the administrator holds:** an unchanged package is not emailed again, and the broker is told so instead of "sent". The package fingerprint (`package_hash`) covers what the administrator receives, not the rebuilt form file, so their acknowledgement stands while the package is unchanged. An administrator's tier override carries over to a re-approved listing while the tier inputs are unchanged.
+- **Calendar seam:** `calendar_for(organization)` returns `LocalCalendar` today. A `GoogleSheetsCalendar` with the same `reserve` / `reserve_extra` / `next_free` methods plugs in there once the client shares a service account, the sheet layout and the slot rules; it must write the cell, read it back and only then mark the slot confirmed (`Slot.sheet_cell`). Until then the "Calendar write confirmation" row says the Google Sheet is not connected.
+
+### Browser end-to-end test
+`e2e/run.py` creates a throwaway database, seeds fictional accounts, starts the backend (mock AI, emails saved as files) and the app, runs `e2e/flow.mjs` in headless Chrome through the whole flow (Steps 1–6) and checks the saved emails. See `e2e/README.md`.

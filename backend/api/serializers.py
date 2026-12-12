@@ -1,11 +1,14 @@
 """Turns database rows into the JSON shapes the React client expects (camelCase, `_id`)."""
 from django.conf import settings
 
+from collateral.listings import default_channels
 from collateral.package import RENEWAL_OPTIONS, launch_states, package_check, reservation_history
 from deals.financials import current_review, review_rows, serialize_review
 from deals.permissions import usable_brands, user_role
+from deals.status import deal_status
 from deals.validity import progress, validity
 from operations.ai import integration_status
+from operations.email import friendly_error
 
 # First-call material is stored as text/link rows in deals_stored_file; original_name says which part it is.
 FIRST_CALL_PARTS = {
@@ -47,7 +50,7 @@ def serialize_user(user):
         'timezone': user.timezone,
         'notifyPref': user.notify_pref,
         # What the screens may promise: real AI drafting only when a provider is connected.
-        'integrations': {'ai': integration_status()},
+        'integrations': {'ai': integration_status(), 'email': {'delivers': bool(settings.EMAIL_DELIVERS)}},
     }
 
 
@@ -66,6 +69,14 @@ def serialize_file(stored):
     }
 
 
+def question_image(question):
+    """A picture block's picture: {_id, width, height} (pixels, kept in settings when it was placed), else None."""
+    if not question.attachment_id:
+        return None
+    width, height = (question.settings or {}).get('imageSize') or (None, None)
+    return {'_id': str(question.attachment_id), 'width': width, 'height': height}
+
+
 def serialize_question(question):
     return {
         '_id': str(question.id),
@@ -80,7 +91,22 @@ def serialize_question(question):
         'columns': question.columns or [],
         'allowNa': question.allow_na,
         'naReason': question.na_reason or '',
+        # Changes whenever the answer changes (seller, AI or broker); the editor sends it back so a save made from an
+        # older copy does not undo an answer given since (replace_questions keeps it).
+        'rowVersion': question.row_version,
+        'image': question_image(question),
+        'chartType': chart_type(question),
+        'addedBy': (question.settings or {}).get('addedBy'),  # 'seller': a block the seller added (A4)
     }
+
+
+def chart_type(question):
+    """A chart block's chart type (bar, line or pie); None for other blocks."""
+    if question.kind != 'chart':
+        return None
+    from interviews.charts import chart_type_of
+
+    return chart_type_of(question)
 
 
 def serialize_suggestion(suggestion):
@@ -112,28 +138,45 @@ def serialize_interview(interview):
     }
 
 
+def serialize_cim_page(page):
+    """A stored CIM page for the client. Empty key/layout and no blocks mean a plain text page; sending the page back
+    unchanged saves the same content (no new version)."""
+    return {'title': page.get('title', ''), 'body': page.get('body', ''), 'key': page.get('key', ''),
+            'section': page.get('section', ''), 'layout': page.get('layout', ''), 'blocks': page.get('blocks') or [],
+            'headline': page.get('headline', ''), 'researchItemIds': page.get('research_item_ids') or [],
+            'slide': page.get('slide'), 'renderFileId': page.get('render_file_id')}
+
+
 def serialize_cim(deal, cim):
     from collateral import images as cim_images
-    from collateral.cim import CATEGORY_NAMES, design_of, render_state
+    from collateral.cim import CATEGORY_NAMES, render_state
+    from collateral.editor import CATEGORY as EDITOR, editor_state, split_message
     from collateral.models import ReviewItem
-    from collateral.pptx_builder import DESIGNS
+    from collateral.writer import writer_state
+
+    def finding(f):
+        message, fix = split_message(f.message) if f.category == EDITOR else (f.message, '')
+        return {'_id': str(f.id), 'severity': f.severity, 'check': f.check_type, 'message': message, 'fix': fix,
+                'source': 'editor' if f.category == EDITOR else 'checks', 'page': f.page_number, 'status': f.status,
+                'waiverReason': f.waiver_reason or '',
+                'waivedBy': (f.waived_by.full_name or f.waived_by.email) if f.waived_by else None}
 
     versions = list(deal.cim_versions.order_by('-number'))
     data = {
         'status': cim.status if cim else 'not started',
+        'writer': writer_state(deal),  # the AI writer's run: its step, progress and the 15-minute target
+        'editor': editor_state(deal),  # the Principal Editor's review of the latest version
         'number': cim.number if cim else 0,
-        'pages': [{'title': p.get('title', ''), 'body': p.get('body', ''), 'renderFileId': p.get('render_file_id')}
-                  for p in (cim.pages if cim else [])],
+        'pages': [serialize_cim_page(p) for p in (cim.pages if cim else [])],
+        # Pages without keys were built before the page outline (B3): the page offers a rebuild from the inputs.
+        'legacyFormat': bool(cim and cim.pages) and not any(isinstance(p, dict) and p.get('key') for p in cim.pages),
         'pptxFileId': str(cim.pptx_file_id) if cim and cim.pptx_file_id else None,
         'pdfFileId': str(cim.pdf_file_id) if cim and cim.pdf_file_id else None,
         'render': render_state(cim) if cim else {'status': 'none', 'error': ''},
         # False when images were placed, changed or removed since this version was built ("Apply images").
         'imagesCurrent': ([list(i) for i in cim_images.signature(deal)] == [list(i) for i in (cim.images or [])]) if cim else True,
-        'design': design_of(cim),
-        'designs': [{'key': k, 'name': d['name'], 'note': d['note'], 'primary': '#' + d['primary'], 'accent': '#' + d['accent']}
-                    for k, d in DESIGNS.items()],
         'categories': CATEGORY_NAMES,
-        'versions': [{'version': v.number, 'status': v.status, 'createdAt': iso(v.created_at), 'design': design_of(v),
+        'versions': [{'version': v.number, 'status': v.status, 'createdAt': iso(v.created_at),
                       'pptxFileId': str(v.pptx_file_id) if v.pptx_file_id else None,
                       'pdfFileId': str(v.pdf_file_id) if v.pdf_file_id else None,
                       'approvedAt': iso(v.approved_at),
@@ -143,24 +186,26 @@ def serialize_cim(deal, cim):
         'revisionRequests': [{'_id': str(r.id), 'instruction': r.message, 'status': r.status, 'page': r.page_number,
                               'category': r.category or ''}
                              for r in ReviewItem.objects.filter(deal=deal, kind='revision').order_by('-created_at')[:30]],
-        'findings': [{'_id': str(f.id), 'severity': f.severity, 'check': f.check_type, 'message': f.message,
-                      'page': f.page_number, 'status': f.status, 'waiverReason': f.waiver_reason or '',
-                      'waivedBy': (f.waived_by.full_name or f.waived_by.email) if f.waived_by else None}
-                     for f in (ReviewItem.objects.filter(cim=cim, kind='finding').select_related('waived_by')
-                               .order_by('created_at') if cim else [])],
+        'findings': [finding(f) for f in (ReviewItem.objects.filter(cim=cim, kind='finding').select_related('waived_by')
+                                          .order_by('created_at') if cim else [])],
     }
     return data
 
 
 def serialize_listings(deal, listing):
-    from collateral import listing_rules
-    from collateral.listings import full_check, payload, relaunch_compare
+    from collateral import listing_rules, listing_writer
+    from collateral.listings import ai_untouched, broker_edited, full_check, payload, relaunch_compare
 
+    common = {'writer': listing_writer.writer_state(deal),
+              'sections': [{'key': key, 'label': label, 'required': required}
+                           for key, label, required in listing_rules.overview_sections(deal)]}
     if listing is None:
         return {'status': 'draft', 'number': 0, 'marketplace': '', 'overview': {k: '' for k in listing_rules.OVERVIEW_KEYS},
-                'websiteTitle': '', 'bbsTitle': '', 'bbsSubtitle': '', 'issues': [], 'warnings': [], 'relaunchCompare': None}
+                'websiteTitle': '', 'bbsTitle': '', 'bbsSubtitle': '', 'issues': [], 'warnings': [], 'relaunchCompare': None,
+                'aiDraft': False, 'edited': False, **common}
     data = {'_id': str(listing.id), 'status': listing.status, 'number': listing.number, **payload(listing),
-            'approvedAt': iso(listing.approved_at)}
+            'approvedAt': iso(listing.approved_at), 'aiDraft': ai_untouched(listing), 'edited': broker_edited(listing),
+            **common}
     info = getattr(listing, 'info', None) if listing.status == 'approved' else None
     tier, reason = listing_rules.tier(deal)
     representation = listing_rules.representation(deal)
@@ -226,6 +271,7 @@ def serialize_deal(deal, detail=False):
     }
     states = validity(deal)
     data['progress'] = progress(deal, states)
+    data['status'] = deal_status(deal, states)  # the one status shown wherever the deal's status appears
     if not detail:
         return data
 
@@ -240,7 +286,7 @@ def serialize_deal(deal, detail=False):
     launches = list(deal.launches.order_by('number'))
     data.update({
         'emails': [{'_id': str(e.id), 'kind': e.kind, 'to': e.recipients, 'subject': e.subject, 'status': e.status,
-                    'acceptedAt': iso(e.accepted_at), 'error': e.error or ''}
+                    'acceptedAt': iso(e.accepted_at), 'error': friendly_error(e.error)}
                    for e in deal.emails.order_by('-created_at')[:20]],
         'firstCall': first_call,
         'files': [serialize_file(f) for f in files if f.storage_key],
@@ -249,6 +295,7 @@ def serialize_deal(deal, detail=False):
         'validity': states,
         'launch': serialize_launch(launches[-1]) if launches else None,
         'renewalOptions': RENEWAL_OPTIONS,
+        'launchDefaults': {'channels': default_channels(deal.organization)},
         'reservations': reservation_history(deal) if launches else [],
         'relaunches': [{'number': x.number, 'materialChanges': x.has_material_changes, 'notes': x.change_notes or '',
                         'areas': x.areas or [], 'newAskingPrice': money(x.new_asking_price), 'reopen': x.reopen or [],

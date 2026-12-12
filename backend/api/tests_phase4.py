@@ -94,11 +94,20 @@ class UploadRulesTest(DealTestBase):
     def test_category_count_limit(self):
         from . import views
 
+        import io
+
+        from PIL import Image
+
+        def png(shade):  # pictures are checked, so each upload is a real (and different) picture
+            buffer = io.BytesIO()
+            Image.new('RGB', (8, 8), (shade, 0, 0)).save(buffer, 'PNG')
+            return buffer.getvalue()
+
         views.UPLOAD_LIMITS['image'] = (10, 2)
         self.addCleanup(views.UPLOAD_LIMITS.__setitem__, 'image', (10, 40))
         for i in range(2):
-            self.assertEqual(self.upload(f'{i}.png', f'img{i}'.encode(), 'image').status_code, 201)
-        r = self.upload('3.png', b'img3', 'image')
+            self.assertEqual(self.upload(f'{i}.png', png(i), 'image').status_code, 201)
+        r = self.upload('3.png', png(3), 'image')
         self.assertEqual(r.status_code, 400)
         self.assertIn('Remove one first', r.json()['error'])
 
@@ -428,7 +437,7 @@ class CimPhase4Test(DealTestBase):
     def test_retry_render_only_for_blocked_job(self):
         from unittest import mock
 
-        from .tests_cim import fake_pdf
+        from .tests_cim import fake_render
 
         self.assertEqual(self.send('post', f'{self.url}/cim/render/retry').status_code, 404)
         self.make_ready()
@@ -436,7 +445,7 @@ class CimPhase4Test(DealTestBase):
             self.send('post', f'{self.url}/cim/draft')
         cim = self.client.get(self.url).json()['deal']['cim']
         self.assertIn(cim['render']['status'], ('blocked', 'failed'))
-        with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(len(cim['pages']) + 1)):
+        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
             r = self.send('post', f'{self.url}/cim/render/retry')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertIn('rendered', r.json()['notice'])
@@ -502,8 +511,7 @@ class ListingPhase4Test(ListingTestBase):
 
         self.approve_cim()
         later = timezone.now() + timedelta(hours=30)
-        self.assertEqual(remind_stale(later), 1)
-        self.assertEqual(remind_stale(later), 0)
+        self.assertEqual(remind_stale(later), 0)  # 4-13: no listing content waiting yet, so nothing to approve
         self.send('patch', f'{self.url}/listings', LISTING)  # a draft (version 1) now waits
         self.assertEqual(remind_stale(later), 1)
         self.assertEqual(remind_stale(later), 0)
@@ -518,12 +526,13 @@ class LaunchPhase4Test(ListingTestBase):
         self.approve_listing()
 
     def test_prepare_package_records_history(self):
-        self.assertEqual(self.send('post', f'{self.url}/launch/package').status_code, 409)  # nothing scheduled
+        # Approval reserved the next free slot and prepared the package (5-8), so it can be prepared again at once.
+        self.assertEqual(self.send('post', f'{self.url}/launch/package').status_code, 200)
         self.assertEqual(self.launch().status_code, 200)
         r = self.send('post', f'{self.url}/launch/package')
         self.assertEqual(r.status_code, 200, r.content)
         packages = r.json()['deal']['launch']['packages']
-        self.assertEqual([p['trigger'] for p in packages], ['manual', 'schedule'])
+        self.assertEqual([p['trigger'] for p in packages], ['manual', 'schedule', 'manual', 'approval'])
         self.assertTrue(all(p['formFileId'] and 'complete' in p for p in packages))
 
     def test_extra_blasts(self):
@@ -535,13 +544,15 @@ class LaunchPhase4Test(ListingTestBase):
         launch = r.json()['deal']['launch']
         self.assertEqual(launch['blastDate'], main.isoformat())  # the main slot is unchanged
         self.assertEqual([b['date'] for b in launch['extraBlasts']], [extra.isoformat()])
-        taken = self.send('post', f'{self.url}/launch/blasts', {'blastDate': main.isoformat(), 'blastPeriod': 'PM'})
-        self.assertEqual(taken.status_code, 409)
-        self.assertTrue(taken.json()['suggestion'])
-        # Moving the main blast keeps the extra one.
+        # The main slot itself is taken, so the extra blast moves to the other period of that day (5-11).
+        moved = self.send('post', f'{self.url}/launch/blasts', {'blastDate': main.isoformat(), 'blastPeriod': 'PM'})
+        self.assertEqual(moved.status_code, 200, moved.content)
+        self.assertIn('reserved instead', moved.json()['notice'])
+        self.assertIn((main.isoformat(), 'AM'), [(b['date'], b['period']) for b in moved.json()['deal']['launch']['extraBlasts']])
+        # Moving the main blast keeps the extra ones.
         self.launch(next_weekday(5), 'AM')
         launch = self.client.get(self.url).json()['deal']['launch']
-        self.assertEqual(len(launch['extraBlasts']), 1)
+        self.assertEqual(len(launch['extraBlasts']), 2)
         blast = launch['extraBlasts'][0]['_id']
         self.assertEqual(self.send('delete', f'{self.url}/launch/blasts/{blast}').status_code, 200)
         self.assertEqual(self.send('delete', f'{self.url}/launch/blasts/{blast}').status_code, 404)

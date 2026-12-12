@@ -6,13 +6,14 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import ensure_csrf_cookie
 
+from interviews.blocks import ANSWERABLE_KINDS, answerable, tabular
 from interviews.invites import InviteError, resolve, submit
 from interviews.models import Interview, InterviewSuggestion, Question
 from interviews.services import bump
 from operations.models import AuditEvent
 
-from .interview_views import docx_response
-from .serializers import iso, serialize_suggestion
+from .interview_views import docx_response, picture_response
+from .serializers import chart_type, iso, question_image, serialize_suggestion
 from .views import ApiError, api_view, read_json, save_upload
 
 SUBMITTED_MESSAGE = ('Thank you. Your completed Seller Interview has been submitted to your broker for further '
@@ -57,16 +58,28 @@ def serialize_for_seller(interview):
             'confirmed': q.answer_state == Question.AnswerState.CONFIRMED,
             'notApplicable': q.answer_state == Question.AnswerState.NOT_APPLICABLE,
             'required': q.is_required, 'naReason': q.na_reason or '',
-            'kind': q.kind, 'columns': q.columns or [], 'allowNa': q.allow_na,
+            'kind': q.kind, 'columns': q.columns or [], 'allowNa': q.allow_na, 'image': question_image(q),
+            'chartType': chart_type(q), 'addedBy': (q.settings or {}).get('addedBy'),
         } for q in interview.questions.all()],
         'suggestions': [serialize_suggestion(s) for s in interview.suggestions.all()],
     }
 
 
+@seller_view('GET')
+def seller_image(request, interview, file_id):
+    """A picture placed in this interview (a picture block); no other file of the deal is reachable from the link."""
+    question = interview.questions.filter(attachment_id=file_id, attachment__deleted_at__isnull=True) \
+        .select_related('attachment').first()
+    if question is None:
+        raise ApiError('Picture not found', status=404)
+    return picture_response(question.attachment)
+
+
 @ensure_csrf_cookie
 @seller_view('GET')
 def seller_interview(request, interview):
-    if interview.invite_opened_at is None:
+    # Sellers have no accounts: a signed-in user here is the broker (or staff) previewing the link, not the client.
+    if interview.invite_opened_at is None and not request.user.is_authenticated:
         Interview.objects.filter(id=interview.id).update(invite_opened_at=timezone.now())
         seller_audit(interview, 'seller.opened')
     return JsonResponse({'interview': serialize_for_seller(interview)})
@@ -84,8 +97,8 @@ def seller_answers(request, interview):
             question = questions.get(str((row or {}).get('id')))
             if question is None:
                 continue
-            if question.kind == 'note':
-                continue  # guidance only; nothing to answer
+            if not answerable(question.kind):
+                continue  # a note or a picture: nothing to answer
             answer = str(row.get('answer') or '').strip()[:MAX_ANSWER]
             if row.get('notApplicable') and not question.allow_na:
                 raise ApiError(f'"{question.prompt[:80]}" must be answered; Not applicable is not allowed for it')
@@ -111,9 +124,9 @@ def seller_answers(request, interview):
             question.row_version += 1
             question.save()
             changed.append(str(question.id))
-        if changed or interview.status == Interview.Status.SENT:
-            status = Interview.Status.IN_PROGRESS if interview.status == Interview.Status.SENT else interview.status
-            interview.status = status
+        if changed:  # the client is completing the interview only once an answer actually changed
+            if interview.status == Interview.Status.SENT:
+                interview.status = Interview.Status.IN_PROGRESS
             interview.save(update_fields=['status', 'updated_at'])
         if changed:
             seller_audit(interview, 'seller.answers_saved', {'questions': changed})
@@ -157,6 +170,68 @@ def seller_file(request, interview):
     return JsonResponse({'file': {'_id': str(stored.id), 'name': stored.original_name}}, status=201)
 
 
+PICTURE_TYPES = ('.png', '.jpg', '.jpeg')
+
+
+def block_call(func, *args):
+    from interviews.seller_blocks import BlockError
+
+    try:
+        return func(*args)
+    except BlockError as exc:
+        raise ApiError(str(exc), status=exc.status)
+
+
+@seller_view('POST', writes=True)
+def seller_blocks(request, interview):
+    """Add a table, chart or picture after a question: JSON {after, kind, text?, columns?, chartType?}, or for a
+    picture a form with after, kind=image, text and the file (checked and saved without its metadata)."""
+    from pathlib import Path
+
+    from interviews import seller_blocks as blocks
+
+    multipart = request.content_type.startswith('multipart/')
+    data = request.POST if multipart else read_json(request)
+    kind = str(data.get('kind') or '')
+    block_call(blocks.check_add, interview, data.get('after'), kind)  # before anything is stored
+    picture = None
+    if kind == 'image':
+        upload = request.FILES.get('file')
+        if upload is None:
+            raise ApiError('Choose the picture to add')
+        if Path(upload.name).suffix.lower() not in PICTURE_TYPES:
+            raise ApiError('The picture must be a .png or .jpg file')
+        picture = save_upload(interview.deal, upload, 'image', user=None, seller=True)
+    columns = None if multipart else data.get('columns')
+    block = block_call(blocks.add_block, interview, data.get('after'), kind, data.get('text'), columns,
+                       data.get('chartType'), picture)
+    seller_audit(interview, 'seller.block_added', {'question': str(block.id), 'kind': kind,
+                                                   'after': str(data.get('after'))})
+    return JsonResponse({'interview': serialize_for_seller(interview), 'block': str(block.id)}, status=201)
+
+
+@seller_view('PATCH', 'DELETE', writes=True)
+def seller_block(request, interview, block_id):
+    """Change ({text?, columns?, chartType?}) or remove a table, chart or picture the seller added. Removing a picture
+    the seller uploaded also removes the file, unless something else uses it."""
+    from django.utils import timezone
+
+    from interviews import seller_blocks as blocks
+
+    from .views import file_in_use
+
+    if request.method == 'PATCH':
+        block_call(blocks.change_block, interview, block_id, read_json(request))
+        return JsonResponse({'interview': serialize_for_seller(interview)})
+    picture = block_call(blocks.remove_block, interview, block_id)
+    if picture is not None and picture.uploaded_by_seller and picture.deleted_at is None and not picture.cim_use \
+            and file_in_use(picture) is None:
+        picture.deleted_at = timezone.now()
+        picture.save(update_fields=['deleted_at'])
+    seller_audit(interview, 'seller.block_removed', {'question': str(block_id)})
+    return JsonResponse({'interview': serialize_for_seller(interview)})
+
+
 @seller_view('POST', writes=True)
 def seller_import(request, interview):
     """The seller fills the downloaded Word workbook and uploads it: its Seller Response cells become the answers.
@@ -166,7 +241,7 @@ def seller_import(request, interview):
     suggestion left unchanged under its SUGGESTED label: the seller accepts one by deleting the label or editing it."""
     from pathlib import Path
 
-    from interviews.docx_io import cell_answer, import_interview, match_rows, norm_text
+    from interviews.docx_io import as_chart_row, cell_answer, import_interview, match_rows, norm_text
 
     from .interview_views import MAX_DOCX_BYTES
 
@@ -178,12 +253,12 @@ def seller_import(request, interview):
     if upload.size > MAX_DOCX_BYTES:
         raise ApiError('The Word file is larger than 10 MB')
     try:
-        rows = [r for r in import_interview(upload.read()) if r['kind'] != 'note']
+        rows = [r for r in import_interview(upload.read()) if answerable(r['kind'])]
     except ValueError as exc:
         raise ApiError(str(exc))
     confirm = str(request.POST.get('confirm') or '') in ('1', 'true', 'on')
 
-    questions = list(interview.questions.exclude(kind='note').order_by('section_position', 'position'))
+    questions = list(interview.questions.filter(kind__in=ANSWERABLE_KINDS).order_by('section_position', 'position'))
     now = timezone.now()
     imported = unmatched = 0
     with transaction.atomic():
@@ -191,6 +266,8 @@ def seller_import(request, interview):
             if question is None:
                 unmatched += 1
                 continue
+            if question.kind == 'chart':
+                row = as_chart_row(row)  # the "Chart: <type>" line is the broker's; the seller fills the rows
             if row['notApplicable'] and not question.allow_na:
                 continue  # N/A is not allowed for this question; keep what is there
             if row['notApplicable']:
@@ -199,7 +276,7 @@ def seller_import(request, interview):
                 text = row['answer'].strip()
                 if not text and (question.answer or question.answer_state == Question.AnswerState.NOT_APPLICABLE):
                     continue  # a blank cell (e.g. an older download) never erases an answer given on the page
-                if question.kind == 'table':
+                if tabular(question.kind):
                     text = cell_answer(question, text)
                 if row['suggested'] and norm_text(text) == norm_text(question.answer):
                     continue  # still under the SUGGESTED label and unchanged: the seller has not accepted it yet

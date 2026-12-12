@@ -13,6 +13,16 @@ def user_role(user):
     return 'broker'
 
 
+def deal_role(user, deal):
+    """The user's role for one deal: admin only in the deal's own brand. user_role() is 'admin' for an admin of any
+    brand, so a deal-scoped power (tier override, package events) checks this instead."""
+    if user.is_superuser or user.is_owner:
+        return 'owner'
+    if user.memberships.filter(is_active=True, role=Membership.Role.ADMIN, organization_id=deal.organization_id).exists():
+        return 'admin'
+    return 'broker'
+
+
 def visible_deals_filter(user, prefix=''):
     """Deals the user brokers, plus deals of brands where the user is an admin."""
     admin_orgs = Membership.objects.filter(user=user, is_active=True, role=Membership.Role.ADMIN).values('organization')

@@ -120,6 +120,8 @@ class EmailMessage(BaseModel):
     cc = models.JSONField(default=list, blank=True)
     body_text = models.TextField(blank=True, default='')
     body_html = models.TextField(blank=True, default='')
+    # Stored files sent with the message: [{"fileId": "<StoredFile id>", "name": "...", "mime": "..."}]
+    attachments = models.JSONField(default=list, blank=True)
     attempts = models.IntegerField(default=0)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED)
     provider_message_id = models.CharField(max_length=200, null=True, blank=True)

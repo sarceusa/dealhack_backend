@@ -6,10 +6,14 @@ search needs an image provider and is not connected yet.
 """
 import io
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from deals.models import StoredFile
 from deals.storage import file_path
+
+# Uploaded pictures (category 'image'), used in the CIM and in the Seller Interview.
+PICTURE_FORMATS = {'.jpg': ('JPEG', 'image/jpeg'), '.jpeg': ('JPEG', 'image/jpeg'), '.png': ('PNG', 'image/png')}
+MAX_SIDE = 4000
 
 SOURCES = {'company_supplied': 'Company supplied', 'licensed': 'Licensed (free or paid)', 'other': 'Other, authorized'}
 # Minimum pixels so the picture stays sharp at slide size (cover is a 7.1 x 7.5 in panel, a page picture 4.4 x 5.2 in).
@@ -24,18 +28,82 @@ class ImageError(Exception):
         self.status = status
 
 
+def clean_picture(data, ext):
+    """Check an uploaded picture and save it again: the camera's rotation applied to the pixels, every piece of
+    metadata (location, camera, comments) left out, at most MAX_SIDE pixels a side. Returns (bytes, mime type)."""
+    if ext not in PICTURE_FORMATS:
+        raise ImageError('Pictures must be .jpg or .png files')
+    fmt, mime = PICTURE_FORMATS[ext]
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            probe.verify()
+        with Image.open(io.BytesIO(data)) as original:
+            original.load()
+            image = ImageOps.exif_transpose(original)
+            image.thumbnail((MAX_SIDE, MAX_SIDE))
+            if fmt == 'JPEG':
+                image = image.convert('RGB')
+            elif image.mode not in ('RGB', 'RGBA', 'L', 'LA'):
+                image = image.convert('RGBA')
+            image.info = {}  # no EXIF, ICC or text chunks are written back
+            out = io.BytesIO()
+            image.save(out, fmt, **({'quality': 90, 'optimize': True} if fmt == 'JPEG' else {'optimize': True}))
+    except Exception as exc:  # Pillow raises several types (OSError, SyntaxError, DecompressionBombError, ...)
+        raise ImageError('The file is not a readable picture (.jpg or .png)') from exc
+    return out.getvalue(), mime
+
+
+def picture_size(stored):
+    """(width, height) in pixels, from the file's header."""
+    try:
+        with Image.open(file_path(stored)) as image:
+            return image.size
+    except (OSError, UnidentifiedImageError, ValueError):
+        return None
+
+
 def slot_kind(use):
     return 'cover' if use == 'cover' else 'page'
 
 
-def parse_use(use, page_count):
-    """'' (not used), 'cover' or 'page:<n>' with 1 <= n <= page_count."""
+def page_number(use, pages):
+    """The 1-based page a placement points at in `pages`, or None. 'key:<key>' follows the page with that key
+    wherever it moves; 'page:<n>' (pages without a key, and placements made before keys) is the n-th page."""
+    use = str(use or '')
+    if use.startswith('key:'):
+        return next((n for n, p in enumerate(pages, start=1) if p.get('key') == use[4:]), None)
+    if use.startswith('page:') and use[5:].isdigit() and 1 <= int(use[5:]) <= len(pages):
+        return int(use[5:])
+    return None
+
+
+def parse_use(use, pages):
+    """'' (not used), 'cover', or the page it goes on as 'key:<key>' (a page with a key) or 'page:<n>'. Only text
+    pages take a picture."""
+    from .pptx_builder import PICTURE_LAYOUTS, _layout
+
     use = str(use or '').strip()
     if use in ('', 'cover'):
         return use
-    if use.startswith('page:') and use[5:].isdigit() and 1 <= int(use[5:]) <= max(page_count, 1):
-        return use
-    raise ImageError('Use must be the cover or a page number of the CIM')
+    number = page_number(use, pages)
+    if number is None:
+        raise ImageError('Use must be the cover or a page of the CIM')
+    page = pages[number - 1]
+    if _layout(page) not in PICTURE_LAYOUTS:
+        raise ImageError(f'Page {number} ({page.get("title") or "untitled"}) shows figures or a table; put the picture on a '
+                         'text page or the cover')
+    return f'key:{page["key"]}' if page.get('key') else f'page:{number}'
+
+
+def use_label(use, pages):
+    """Where a placement shows, for notices: 'the cover' or 'page 3 (Products & Services)'."""
+    if use == 'cover':
+        return 'the cover'
+    number = page_number(use, pages)
+    if number is None:
+        return 'a page that is no longer in the CIM'
+    title = pages[number - 1].get('title')
+    return f'page {number}' + (f' ({title})' if title else '')
 
 
 def open_image(stored):
@@ -47,11 +115,11 @@ def open_image(stored):
         raise ImageError(f'{stored.original_name or "The file"} is not a readable image') from exc
 
 
-def set_placement(deal, stored, use, source, note, page_count):
+def set_placement(deal, stored, use, source, note, pages):
     """Validate and save where an image goes and its provenance. One image per slot: the previous one is cleared."""
     if stored.category != StoredFile.Category.IMAGE or stored.deleted_at:
         raise ImageError('Choose an uploaded image')
-    use = parse_use(use, page_count)
+    use = parse_use(use, pages)
     source = str(source or '').strip()
     note = ' '.join(str(note or '').split())[:120]
     if use:
@@ -62,7 +130,9 @@ def set_placement(deal, stored, use, source, note, page_count):
         if image.width < need[0] or image.height < need[1]:
             raise ImageError(f'The image is {image.width}x{image.height} px; use one at least {need[0]}x{need[1]} px '
                              f'so it stays sharp on the {"cover" if use == "cover" else "page"}')
-        StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, cim_use=use).exclude(id=stored.id) \
+        number = page_number(use, pages)
+        taken = [use] + ([f'page:{number}', f'key:{pages[number - 1].get("key")}'] if number else [])
+        StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, cim_use__in=taken).exclude(id=stored.id) \
             .update(cim_use=None)
     stored.cim_use = use or None
     if source:
@@ -72,24 +142,33 @@ def set_placement(deal, stored, use, source, note, page_count):
     return stored
 
 
-def placed(deal):
-    """{'cover': StoredFile | None, 'pages': {n: StoredFile}} for live images with a CIM placement."""
+def _placements(deal):
+    return StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True,
+                                     cim_use__isnull=False).order_by('created_at')
+
+
+def placed(deal, pages):
+    """{'cover': StoredFile | None, 'pages': {n: StoredFile}} for live images placed on the cover or on a page of
+    `pages` (a placement whose page is gone is not shown)."""
     result = {'cover': None, 'pages': {}}
-    for stored in StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True,
-                                            cim_use__isnull=False).order_by('created_at'):
+    for stored in _placements(deal):
         if stored.cim_use == 'cover':
             result['cover'] = stored
-        elif stored.cim_use.startswith('page:') and stored.cim_use[5:].isdigit():
-            result['pages'][int(stored.cim_use[5:])] = stored
+            continue
+        number = page_number(stored.cim_use, pages)
+        if number is not None:
+            result['pages'][number] = stored
     return result
 
 
 def signature(deal):
     """Stable description of the placed images, part of the CIM input hash (changing one makes a new version)."""
-    found = placed(deal)
-    items = [('cover', str(found['cover'].id), found['cover'].sha256 or '')] if found['cover'] else []
-    items += [(f'page:{n}', str(s.id), s.sha256 or '') for n, s in sorted(found['pages'].items())]
-    return items
+    def order(item):
+        use = item[0]
+        numbered = use.startswith('page:') and use[5:].isdigit()
+        return use != 'cover', not numbered, int(use[5:]) if numbered else 0, use
+
+    return sorted(((stored.cim_use, str(stored.id), stored.sha256 or '') for stored in _placements(deal)), key=order)
 
 
 def _crop(image, aspect):
@@ -103,15 +182,14 @@ def _crop(image, aspect):
     return image.crop((0, top, width, top + new_height))
 
 
-def prepare(deal, page_count):
-    """Cropped JPEG bytes for the slide builder: {'cover': bytes | None, 'pages': {n: bytes}} plus problems found."""
-    found = placed(deal)
+def prepare(deal, pages):
+    """Cropped JPEG bytes for the slide builder: {'cover': bytes | None, 'pages': {n: bytes}} plus problems found.
+    A picture whose page is no longer in the CIM is simply not placed."""
+    found = placed(deal, pages)
     out, problems = {'cover': None, 'pages': {}}, []
     slots = ([('cover', None, found['cover'])] if found['cover'] else []) + \
             [('page', n, s) for n, s in sorted(found['pages'].items())]
     for kind, number, stored in slots:
-        if number is not None and number > page_count:
-            continue  # the page no longer exists; the image simply is not placed
         try:
             image = _crop(open_image(stored), ASPECT[kind])
         except ImageError as exc:

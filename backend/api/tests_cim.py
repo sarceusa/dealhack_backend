@@ -27,6 +27,41 @@ def fake_pdf(pages):
     return document.tobytes()
 
 
+EMU_PER_POINT = 12700
+FIT_SIZES = (10, 8, 6, 4, 3, 2, 1.5, 1)
+
+
+def fake_render(pptx_bytes, timeout=300):
+    """Stand-in for LibreOffice: a PDF with one 16:9 page per slide of the PowerPoint. Each text frame's whole text is
+    drawn inside the frame (smaller until it fits), and the fonts are named Carlito, as the server renders Calibri, so
+    the Principal Editor's rendered-page checks pass on a well-built deck and a test never has to know how many slides
+    a CIM has."""
+    import pymupdf
+    from pptx import Presentation
+
+    deck = Presentation(io.BytesIO(pptx_bytes))
+    document = pymupdf.open()
+    for slide in deck.slides:
+        page = document.new_page(width=960, height=540)
+        for shape in slide.shapes:
+            if not shape.has_text_frame or not shape.text_frame.text.strip():
+                continue
+            left, top = shape.left / EMU_PER_POINT, shape.top / EMU_PER_POINT
+            rect = pymupdf.Rect(left, top, left + shape.width / EMU_PER_POINT, top + shape.height / EMU_PER_POINT)
+            for size in FIT_SIZES:
+                if page.insert_textbox(rect, shape.text_frame.text, fontsize=size) >= 0:
+                    break
+    for number in range(len(document)):
+        for xref, *_ in document[number].get_fonts():
+            document.xref_set_key(xref, 'BaseFont', '/Carlito')
+    return document.tobytes()
+
+
+def fake_renders():
+    """Patch the PDF render with fake_render (use as a context manager)."""
+    return mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render)
+
+
 class CimTestBase(ApiTestBase):
     def setUp(self):
         super().setUp()
@@ -50,7 +85,7 @@ class CimTestBase(ApiTestBase):
 
     def save_pages(self, pages=PAGES, rendered=True):
         if rendered:
-            with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(len(pages) + 1)):
+            with fake_renders():
                 return self.send('patch', f'{self.url}/cim', {'pages': pages})
         with mock.patch('collateral.render.soffice_path', return_value=None):
             return self.send('patch', f'{self.url}/cim', {'pages': pages})
@@ -115,7 +150,7 @@ class CimFlowTest(CimTestBase):
     def test_targeted_revision_creates_new_version(self):
         self.make_ready()
         self.save_pages()
-        with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(3)):
+        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
             response = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'On page 2 mention the 2025 margin'})
         self.assertEqual(response.status_code, 200, response.content)
         cim = response.json()['deal']['cim']
@@ -148,11 +183,7 @@ class CimRebuildTest(CimTestBase):
     """An approved CIM made out of date by a new financial version is rebuilt from the current inputs."""
 
     def rebuild(self):
-        from collateral.composition import compose
-        from deals.models import Deal
-
-        slides = len(compose(Deal.objects.get(id=self.deal['_id']))['pages']) + 1  # cover + content pages
-        with mock.patch('collateral.cim.pptx_to_pdf', return_value=fake_pdf(slides)):
+        with fake_renders():
             return self.send('post', f'{self.url}/cim/draft', {'rebuild': True})
 
     def test_rebuild_clears_stale_approval(self):
@@ -255,12 +286,14 @@ class CimImageTest(CimTestBase):
         version = CimVersion.objects.get(number=2)
         deck = Presentation(io.BytesIO(file_path(version.pptx_file).read_bytes()))
         pictures = [[s for s in slide.shapes if s.shape_type == 13] for slide in deck.slides]
+        first, second = (p['slide'] for p in cim['pages'])  # the brand's Important Notice comes after the cover
         self.assertEqual(len(pictures[0]), 1)  # cover
-        self.assertEqual(len(pictures[1]), 0)
-        self.assertEqual(len(pictures[2]), 1)  # page 2
+        self.assertEqual(len(pictures[first]), 0)
+        self.assertEqual(len(pictures[second]), 1)  # page 2
         text = ' '.join(sh.text_frame.text for slide in deck.slides for sh in slide.shapes if sh.has_text_frame)
         self.assertNotIn('SECRET-PROVENANCE', text)
-        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+        approved = self.send('post', f'{self.url}/cim/approve')
+        self.assertEqual(approved.status_code, 200, approved.content)
         self.assertEqual(self.place(page, use='').status_code, 200)  # remove an image after approval
         deal = self.client.get(self.url).json()['deal']
         self.assertEqual(deal['validity']['cim']['state'], 'stale')

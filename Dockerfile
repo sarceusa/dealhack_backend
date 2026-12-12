@@ -16,7 +16,7 @@ EXPOSE 8000
 # Hosted platforms (Railway) set $PORT; migrations run before the web server starts. docker-compose overrides this
 # command for the local web, worker and scheduler services.
 
-CMD ["gunicorn", "config.wsgi:application", "-b", "0.0.0.0:8000", "-w", "2", "--access-logfile", "-"]
+CMD ["sh", "-c", "python manage.py migrate --noinput || exit 1; if [ \"${RUN_SCHEDULER:-1}\" = 1 ]; then (while true; do python manage.py run_scheduled || true; sleep \"${SCHEDULER_INTERVAL:-300}\"; done) & fi; exec gunicorn config.wsgi:application -b 0.0.0.0:${PORT:-8000} -w 2 --timeout 180 --access-logfile -"]
 
 # Switch to root to install system packages
 USER root

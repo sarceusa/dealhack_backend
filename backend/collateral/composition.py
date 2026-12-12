@@ -1,14 +1,10 @@
 """Rule-based CIM page composition (prototype G1.6.2 "dynamic page composition with reasons").
 
-Every CIM gets the required pages. Optional pages are included only when the Seller Interview has answers on the
-topic, and industry pages when the deal's business type calls for them. Each page records why it is there (or,
-for an optional or industry page, why it was left out). Page bodies are drafts assembled from the broker intake,
-the interview answers and the approved financial review. No AI writes or invents anything: a page with no source
-material says so, and the broker edits every page before approval.
+The topics and their keywords, which answers a buyer may read, and the draft text of a topic page. The outline
+itself (which pages, in which sections, and why each is in or out) is collateral.outline. No AI writes or invents
+anything here; the broker edits every page before approval.
 """
 import re
-
-from deals.financials import current_review, period_key, period_name, review_rows
 
 MAX_ANSWERS_PER_PAGE = 8
 MAX_ANSWER_CHARS = 600
@@ -42,32 +38,40 @@ INDUSTRY = {
 }
 
 
+def buyer_ready(question):
+    """An answer a buyer may read: confirmed by the seller, or written by the seller. Suggestions (an AI draft or a
+    broker prefill the seller has not confirmed) never reach the CIM."""
+    if question.answer_state == 'confirmed':
+        return True
+    return question.answer_state == 'prefilled' and (question.prefill_source or '').startswith('Seller')
+
+
 def _answered(interview):
+    from interviews.blocks import answerable, tabular
+
     if interview is None:
         return []
     rows = []
     for q in interview.questions.all():
         answer = (q.answer or '').strip()
-        if q.kind == 'note' or q.answer_state == 'not_applicable' or not answer:
+        # A table or chart answer is JSON rows, not prose: it is shown as a table in the appendix (B3), never as text.
+        if not answerable(q.kind) or tabular(q.kind) or not answer or not buyer_ready(q):
             continue
         rows.append({'prompt': q.prompt, 'section': q.section_title, 'answer': answer, 'confirmed': q.answer_state == 'confirmed'})
     return rows
 
 
-def _matches(rows, keywords):
-    found = []
-    for row in rows:
-        haystack = f"{row['prompt']} {row['section']}".lower()
-        if any(k in haystack for k in keywords):
-            found.append(row)
-    return found
+def page_key(title):
+    return re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:60]
 
 
 def _bullets(rows):
+    """The draft text of a topic page: one bullet per answer. The question is not repeated: the page's title names the
+    topic, and an interview question ("Describe the business and its history: ...") is not text for buyers."""
     lines = []
     for row in rows[:MAX_ANSWERS_PER_PAGE]:
-        answer = re.sub(r'\s+', ' ', row['answer'])[:MAX_ANSWER_CHARS]
-        lines.append(f"• {row['prompt'].rstrip('?: ')}: {answer}")
+        answer = re.sub(r'\s+', ' ', row['answer']).strip()[:MAX_ANSWER_CHARS]
+        lines.append(f'• {answer}')
     return '\n'.join(lines)
 
 
@@ -75,82 +79,53 @@ def _money(value):
     return f'${value:,.0f}' if value is not None else 'not entered'
 
 
-def _financial_body(deal):
-    review = current_review(deal)
-    rows = sorted(review_rows(review), key=lambda r: period_key(r['year'])) if review else []
-    if not rows:
-        return 'No financial figures are entered yet.', 0
-    lines = [f"• {period_name(r)}: revenue {_money(r['revenue'])}, SDE {_money(r['sde'])}, EBITDA {_money(r['ebitda'])}" for r in rows]
-    status = 'approved' if review.approved_at else 'not yet approved'
-    lines.append(f'Financial review version {review.version} ({status}); figures in {review.currency}.')
-    return '\n'.join(lines), len(rows)
-
-
 def _article(word):
     """'an' before a vowel sound by its first letter (an E-commerce business), otherwise 'a'."""
     return 'an' if str(word or '').strip()[:1].lower() in 'aeiou' and str(word or '').strip() else 'a'
 
 
-def _summary_body(deal, answered):
-    parts = [f'{deal.company_name} is {_article(deal.industry)} {deal.industry} business. {deal.description}'.strip()]
+def _summary_body(deal):
+    description = ' '.join((deal.description or '').split())
+    if description and description[-1] not in '.!?':
+        description += '.'
+    parts = [f'{deal.company_name} is {_article(deal.industry)} {deal.industry} business. {description}'.strip()]
     if deal.website:
         parts.append(f'Website: {deal.website}.')
     if deal.price_type == 'open':
         parts.append('Price: open to offers.')
     elif deal.asking_price:
         parts.append(f'Asking price: {_money(deal.asking_price)}.')
-    parts.append(f'Seller Interview: {len(answered)} answered questions'
-                 f" ({sum(1 for r in answered if r['confirmed'])} confirmed by the seller).")
     return ' '.join(parts)
 
 
 def compose(deal):
-    """{'pages': [{title, body, kind, reason, sources}], 'excluded': [{title, kind, reason}]}"""
-    interview = deal.interviews.order_by('-created_at').first()
-    answered = _answered(interview)
-    pages, excluded = [], []
-    for title, keywords in REQUIRED:
-        if title == 'Executive Summary':
-            body, sources = _summary_body(deal, answered), 1
-            reason = 'Required: every CIM opens with the deal summary (from the broker intake).'
-        elif title == 'Financial Summary':
-            body, sources = _financial_body(deal)
-            reason = 'Required: every CIM states the financial results (from the financial review).'
-        else:
-            found = _matches(answered, keywords)
-            sources = len(found)
-            body = _bullets(found) or 'No Seller Interview answers on this topic yet. Add the content before approval.'
-            reason = f'Required page; drafted from {sources} interview answer{"" if sources == 1 else "s"}.'
-        pages.append({'title': title, 'body': body, 'kind': 'required', 'reason': reason, 'sources': sources})
-    for kind, candidates in (('optional', OPTIONAL), ('industry', INDUSTRY.get(deal.industry, []))):
-        for title, keywords in candidates:
-            found = _matches(answered, keywords)
-            label = 'Industry page' if kind == 'industry' else 'Optional page'
-            if found:
-                pages.append({'title': title, 'body': _bullets(found), 'kind': kind, 'sources': len(found),
-                              'reason': f'{label}: included because {len(found)} interview answer'
-                                        f'{" covers" if len(found) == 1 else "s cover"} this topic'
-                                        + (f' for {deal.industry} businesses.' if kind == 'industry' else '.')})
-            else:
-                excluded.append({'title': title, 'kind': kind,
-                                 'reason': f'{label}: left out because no interview answer covers this topic.'})
-    return {'pages': pages, 'excluded': excluded}
+    """The CIM outline (collateral.outline): {'pages': [{key, title, section, layout, body, blocks?, kind, reason,
+    sources}], 'excluded': [{title, kind, reason}]}"""
+    from .outline import build
+
+    return build(deal)
 
 
 def outline_text(deal, cim=None):
-    """Slide outline as plain text: the latest CIM version's pages, or the composed draft when there is none."""
-    lines = [f'{deal.company_name} ({deal.code}) — CIM slide outline', '']
+    """The CIM outline as plain text, by section: the latest CIM version's pages (with the slide each starts on), or
+    the composed draft when there is none."""
+    lines = [f'{deal.company_name} ({deal.code}) — CIM outline', '']
+    from .pptx_builder import page_text
+
     if cim is not None:
         lines.append(f'Version {cim.number} · {cim.status}')
-        pages = [{'title': p.get('title', ''), 'body': p.get('body', ''), 'reason': ''} for p in cim.pages]
+        pages = [{**p, 'body': page_text(p), 'reason': ''} for p in cim.pages]
     else:
         lines.append('Draft composition (no CIM version saved yet)')
-        pages = compose(deal)['pages']
-    lines.append('')
-    lines.append('Slide 1: Cover')
-    for number, page in enumerate(pages, start=2):
+        pages = [{**p, 'body': page_text(p)} for p in compose(deal)['pages']]
+    section = None
+    for number, page in enumerate(pages, start=1):
+        if page.get('section') and page['section'] != section:
+            section = page['section']
+            lines += ['', section.upper()]
         lines.append('')
-        lines.append(f"Slide {number}: {page['title']}")
+        slide = f" (slide {page['slide'] + 1})" if isinstance(page.get('slide'), int) else ''
+        lines.append(f"Page {number}{slide}: {page.get('title', '')}")
         if page.get('reason'):
             lines.append(f"  Why: {page['reason']}")
         for body_line in (page.get('body') or '').splitlines():

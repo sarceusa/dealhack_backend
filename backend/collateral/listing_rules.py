@@ -10,8 +10,11 @@ from decimal import Decimal
 from dealhack.services.quality import bbs_tier_code, validate_titles
 
 MARKETPLACE_MAX = 4000
+# The workflow's order (4-8), after the intro paragraph every approved Company Overview opens with (50 of 50).
+# Business Model is optional: 1 of the 50 approved overviews has none.
 OVERVIEW_SECTIONS = [
-    ('businessModel', 'Business Model', True),
+    ('intro', 'Intro', False),
+    ('businessModel', 'Business Model', False),
     ('sbaFinancing', 'SBA Financing', False),  # "where applicable"
     ('digitalMarketing', 'Digital Marketing & Traffic', True),
     ('operations', 'Operations', True),
@@ -20,6 +23,16 @@ OVERVIEW_SECTIONS = [
     ('summary', 'Summary', True),
 ]
 OVERVIEW_KEYS = [key for key, _, _ in OVERVIEW_SECTIONS]
+# Traditional (not online-first) businesses (4-9): the marketing section is optional and named for what they have.
+TRADITIONAL_TYPES = {'Wholesale', 'Services', 'Manufacturing', 'Other'}
+
+
+def overview_sections(deal):
+    """[(key, label, required)] of the Company Overview for this deal's business type."""
+    if (deal.industry or '') not in TRADITIONAL_TYPES:
+        return OVERVIEW_SECTIONS
+    return [(key, 'Marketing & Customers', False) if key == 'digitalMarketing' else (key, label, required)
+            for key, label, required in OVERVIEW_SECTIONS]
 
 # Seen in the 50 approved Listing Info emails: subject noun + broker specialty line, per business type.
 # The brand line comes from the organisation; organization.listing_rules['representation'][industry]
@@ -150,27 +163,98 @@ def _leaks(deal, text):
     return hits
 
 
-def check(deal, data):
-    """[(blocking, message)] for a listing payload."""
-    issues = []
-    marketplace = data.get('marketplace') or ''
-    overview = data.get('overview') or {}
-    titles = {'websiteTitle': data.get('websiteTitle') or '', 'bbsTitle': data.get('bbsTitle') or '',
-              'bbsSubtitle': data.get('bbsSubtitle') or ''}
+# A heading: a short line with no sentence ending, followed by more text (none in the 50 approved marketplace texts).
+HEADING_RE = re.compile(r'^(?=.{2,60}$)(?!.*[.!?]["”’)]?$)[A-Z0-9][^\n]*$')
+# Calibrated on the approved copy: ordinary words such as "problems" or "struggle" appear there, so only clear
+# negatives are flagged; disclaimers and source references appear in none.
+NEGATIVE_RE = re.compile(r'\b(lawsuits?|litigation|bankrupt\w*|insolven\w*|unprofitable|distress\w*|downturn|'
+                         r'(?:revenue|sales|profits?|traffic|margins?) (?:has |have )?(?:declin\w*|dropp\w*|fell|fall\w*))\b',
+                         re.I)
+DISCLAIMER_RE = re.compile(r'(deemed reliable|not guaranteed|no guarantee|without warranty|for informational purposes|'
+                           r'buyers? should verify|subject to verification|according to|\bsources?:|per the seller|'
+                           r'seller claims|unverified)', re.I)
+MARK_RE = re.compile(r"([\w&'-]+(?:\s[\w&'-]+){0,2})\s?[®™]")
+SBA_RE = re.compile(r'\bSBA\b')
+OVERVIEW_SIMILARITY_LIMIT = 0.4  # the approved copy's highest is 0.18
+PARTS = ('marketplace', 'overview', 'titles')
 
+
+def _plain(text):
+    """For comparing the opener: trademark marks dropped, spaces collapsed, lower case."""
+    return re.sub(r'\s+', ' ', str(text or '').replace('®', '').replace('™', '')).strip().lower()
+
+
+def _marks(deal, text):
+    """Names written with ® or ™ other than the brand's own (product names identify a business)."""
+    brand = _plain(f'{deal.organization.name} {brand_opener(deal)}') if deal.organization_id else ''
+    found = []
+    for match in MARK_RE.finditer(text):
+        word = match.group(1).split()[-1]
+        if word.lower() not in brand:
+            found.append(f'{word}{match.group(0)[-1]}')
+    return list(dict.fromkeys(found))
+
+
+def _marketplace_issues(deal, marketplace, overview):
+    issues = []
     if not marketplace.strip():
         issues.append((True, 'Marketplace description is empty'))
     if len(marketplace) > MARKETPLACE_MAX:
         issues.append((True, f'Marketplace description is {len(marketplace):,} characters; the limit is {MARKETPLACE_MAX:,}'))
     if BULLET_RE.search(marketplace):
         issues.append((True, 'Marketplace description must be paragraphs only (bullet or numbered lines found)'))
+    lines = [line.strip() for line in marketplace.split('\n') if line.strip()]
+    headings = [line for line in lines[:-1] if HEADING_RE.match(line)]
+    if headings:
+        issues.append((True, 'Marketplace description must be paragraphs only, without headings: '
+                             + ', '.join(f'"{h}"' for h in headings[:3])))
     if URL_RE.search(marketplace):
         issues.append((True, 'Marketplace description must not contain URLs, domains or email addresses'))
+    leaks = _leaks(deal, marketplace)
+    if leaks:
+        issues.append((True, f'Marketplace description is not anonymous: contains {", ".join(leaks)}'))
+    opener = brand_opener(deal)
+    if opener and marketplace.strip() and not _plain(marketplace).startswith(_plain(opener)):
+        issues.append((True, f'Marketplace description must start with the {deal.organization.name} opener: "{opener}"'))
+    if SBA_RE.search(marketplace) and not str(overview.get('sbaFinancing') or '').strip():
+        issues.append((False, 'Warning: the Marketplace description mentions SBA financing, but the Company Overview has '
+                              'no SBA Financing section; confirm SBA financing applies'))
+    marks = _marks(deal, marketplace)
+    if marks:
+        issues.append((False, f'Warning: a trademarked name appears ({", ".join(marks)}); product names can identify '
+                              'the business'))
+    negative = list(dict.fromkeys(m.group(1) for m in NEGATIVE_RE.finditer(marketplace)))
+    if negative:
+        issues.append((False, f'Warning: negative wording ({", ".join(negative)}); listings present the business '
+                              'positively and leave such matters to due diligence'))
+    disclaimers = list(dict.fromkeys(m.group(1) for m in DISCLAIMER_RE.finditer(marketplace)))
+    if disclaimers:
+        issues.append((False, f'Warning: disclaimer or source wording ({", ".join(disclaimers)}); listings do not '
+                              'carry disclaimers or name their sources'))
+    return issues
 
-    for key, label, required in OVERVIEW_SECTIONS:
+
+def _overview_issues(deal, overview, marketplace):
+    issues = []
+    for key, label, required in overview_sections(deal):
         if required and not str(overview.get(key) or '').strip():
             issues.append((True, f'Company Overview section "{label}" is empty'))
+    text = '\n'.join(str(overview.get(k) or '') for k in OVERVIEW_KEYS)
+    leaks = _leaks(deal, text)
+    if leaks:
+        issues.append((True, f'Company Overview is not anonymous: contains {", ".join(leaks)}'))
+    alike = similarity(marketplace, text) if marketplace.strip() and text.strip() else 0
+    if alike >= OVERVIEW_SIMILARITY_LIMIT:
+        issues.append((True, f'Company Overview repeats the Marketplace description ({round(alike * 100)}% similar; '
+                             f'it must be written differently, below {round(OVERVIEW_SIMILARITY_LIMIT * 100)}%)'))
+    if URL_RE.search(text):
+        issues.append((False, 'Warning: the Company Overview contains a web address; make sure it does not identify '
+                              'the business'))
+    return issues
 
+
+def _title_issues(deal, titles):
+    issues = []
     for message in validate_titles(titles['websiteTitle'], titles['bbsTitle'], titles['bbsSubtitle']):
         issues.append((True, message[0].upper() + message[1:]))
     for key, label in (('websiteTitle', 'Website title'), ('bbsTitle', 'BBS title'), ('bbsSubtitle', 'BBS subtitle')):
@@ -178,22 +262,34 @@ def check(deal, data):
             issues.append((True, f'{label} is empty'))
     if not bbs_follows_website(titles['websiteTitle'], titles['bbsTitle']):
         issues.append((False, 'Warning: the BBS title should be a shortened form of the website title'))
+    leaks = _leaks(deal, '\n'.join(titles.values()))
+    if leaks:
+        issues.append((True, f'Titles are not anonymous: contains {", ".join(leaks)}'))
+    return issues
 
-    scopes = [('Marketplace description', marketplace),
-              ('Company Overview', '\n'.join(str(overview.get(k) or '') for k in OVERVIEW_KEYS)),
-              ('Titles', '\n'.join(titles.values()))]
-    for scope, text in scopes:
-        leaks = _leaks(deal, text)
-        if leaks:
-            issues.append((True, f'{scope} is not anonymous: contains {", ".join(leaks)}'))
-    everything = '\n'.join(text for _, text in scopes)
+
+def check(deal, data, parts=PARTS):
+    """[(blocking, message)] for a listing payload; `parts` limits the checks to some of marketplace, overview and
+    titles (the AI writer checks each reply on its own)."""
+    marketplace = data.get('marketplace') or ''
+    overview = data.get('overview') or {}
+    titles = {'websiteTitle': data.get('websiteTitle') or '', 'bbsTitle': data.get('bbsTitle') or '',
+              'bbsSubtitle': data.get('bbsSubtitle') or ''}
+    issues = []
+    texts = []
+    if 'marketplace' in parts:
+        issues += _marketplace_issues(deal, marketplace, overview)
+        texts.append(marketplace)
+    if 'overview' in parts:
+        issues += _overview_issues(deal, overview, marketplace)
+        texts.append('\n'.join(str(overview.get(k) or '') for k in OVERVIEW_KEYS))
+    if 'titles' in parts:
+        issues += _title_issues(deal, titles)
+        texts.append('\n'.join(titles.values()))
+    everything = '\n'.join(texts)
     found = [w for w in fragments(deal) if re.search(r'(?<![\w])' + re.escape(w) + r'(?![\w])', everything, re.I)]
     if found:
         issues.append((False, f'Warning: part of the company name appears ({", ".join(found)}); make sure it does not identify the business'))
-    opener = brand_opener(deal)
-    if opener and marketplace.strip() and not re.sub(r'\s+', ' ', marketplace.strip()).lower().startswith(
-            re.sub(r'\s+', ' ', opener).lower()):
-        issues.append((True, f'Marketplace description must start with the {deal.organization.name} opener: "{opener}"'))
     return issues
 
 

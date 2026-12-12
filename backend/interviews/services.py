@@ -1,9 +1,11 @@
 """Interview generation, editing and versioning. All writes go through here so versions stay consistent."""
 import re
+from dataclasses import dataclass, field
 
 from django.db import transaction
 from django.utils import timezone
 
+from .blocks import ANSWERABLE_KINDS, BLOCK_KINDS, CHART_TYPES, TABULAR_KINDS
 from .library import DEFAULT_QUESTIONS, INDUSTRY_LIBRARY, looks_like_answer, normalize_prompt
 from .models import Interview, InterviewSuggestion, InterviewVersion, Question, QuestionTemplate
 
@@ -97,7 +99,31 @@ def snapshot_row(q):
         row['allowNa'] = False
     if q.na_reason:
         row['naReason'] = q.na_reason
+    if q.attachment_id:  # Track A fields, likewise only when set
+        row['attachmentId'] = str(q.attachment_id)
+    settings = {k: v for k, v in (q.settings or {}).items() if k != 'tmpId'}  # tmpId: the editor's bookkeeping only
+    if settings:
+        row['settings'] = settings
     return row
+
+
+def set_picture(question, stored):
+    """Place a picture (an image StoredFile) on a picture block, or remove it (None). Its pixel size is kept in
+    settings['imageSize'] so the pages can lay it out without opening the file."""
+    from collateral.images import picture_size
+
+    settings = dict(question.settings or {})
+    if stored is None:
+        question.attachment = None
+        settings.pop('imageSize', None)
+    elif stored.id != question.attachment_id:
+        question.attachment = stored
+        size = picture_size(stored)
+        if size:
+            settings['imageSize'] = list(size)
+        else:
+            settings.pop('imageSize', None)
+    question.settings = settings
 
 
 def snapshot(interview, word_file=None, note=''):
@@ -154,61 +180,190 @@ def _section_positions(items):
     return positions
 
 
-BLOCK_KINDS = ('question', 'note', 'table')
+ANSWER_FIELDS = ('answer', 'answer_state', 'prefill_source', 'confirmed_at', 'na_reason')
+
+
+@dataclass
+class SaveResult:
+    kept_answers: list = field(default_factory=list)  # rows whose answer changed since the editor's copy: answer kept
+    kept_rows: list = field(default_factory=list)  # rows the editor removed that were answered meanwhile: not removed
+    created: dict = field(default_factory=dict)  # {tmpId: id} for the editor's new rows
+
+
+def _set_chart_type(question, kind, wanted):
+    """A chart keeps settings['chartType']: the one sent, else the one it had, else a bar chart. Other blocks have none."""
+    settings = dict(question.settings or {})
+    if kind == 'chart':
+        had = settings.get('chartType')
+        settings['chartType'] = wanted if wanted in CHART_TYPES else had if had in CHART_TYPES else 'bar'
+    else:
+        settings.pop('chartType', None)
+    if settings != (question.settings or {}):
+        question.settings = settings
+
+
+def _apply_item(question, item):
+    """Write one editor row onto its question (all but its place). True when the row was edited from an older copy:
+    its answer changed since (seller, AI), so the stored answer and block type are kept."""
+    stale = not question._state.adding and 'rowVersion' in item and item['rowVersion'] != question.row_version
+    before = [getattr(question, name) for name in ANSWER_FIELDS]
+    kind = question.kind if stale else item.get('kind') if item.get('kind') in BLOCK_KINDS else (question.kind or 'question')
+    changed_answer = (question.answer or '') != item['answer']
+    question.prompt = item['text']
+    columns = item.get('columns') if not stale or item.get('kind', kind) == kind else question.columns
+    question.columns = [str(c)[:80] for c in (columns or [])][:8] if kind in TABULAR_KINDS else []
+    question.kind = kind
+    if 'attachment' in item or (kind != 'image' and question.attachment_id):
+        set_picture(question, item.get('attachment') if kind == 'image' else None)
+    _set_chart_type(question, kind, item.get('chartType'))
+    question.is_required = item['required'] and kind in ANSWERABLE_KINDS
+    if 'allowNa' in item:
+        question.allow_na = bool(item['allowNa'])
+    if stale:
+        item = {**item, 'answer': question.answer or ''}
+        item.pop('confirmed', None)
+        item.pop('notApplicable', None)
+        changed_answer = False
+    if kind not in ANSWERABLE_KINDS:  # a note or a picture: nothing to answer
+        item = {**item, 'answer': ''}
+        changed_answer = bool(question.answer)
+    if changed_answer:
+        question.answer = item['answer'] or None
+        question.answer_state = Question.AnswerState.PREFILLED if item['answer'] else Question.AnswerState.OPEN
+        question.prefill_source = 'Broker edit' if item['answer'] else None
+        question.confirmed_at = None
+    if item.get('confirmed') is True and question.answer:
+        # The broker confirms the answer (e.g. checked with the seller by phone).
+        question.answer_state, question.confirmed_at = Question.AnswerState.CONFIRMED, question.confirmed_at or timezone.now()
+    elif item.get('confirmed') is False and question.answer_state == Question.AnswerState.CONFIRMED and not changed_answer:
+        question.answer_state, question.confirmed_at = Question.AnswerState.PREFILLED, None
+    if item.get('notApplicable') and kind == 'question' and question.allow_na:  # Word import: "N/A - reason"
+        question.answer, question.answer_state, question.confirmed_at = None, Question.AnswerState.NOT_APPLICABLE, None
+        question.na_reason = (str(item.get('naReason') or '').strip() or question.na_reason or '')[:1000] or None
+    if question.answer_state == Question.AnswerState.NOT_APPLICABLE and not question.allow_na:
+        question.answer_state = Question.AnswerState.PREFILLED if question.answer else Question.AnswerState.OPEN
+    if not question._state.adding and before != [getattr(question, name) for name in ANSWER_FIELDS]:
+        question.row_version += 1  # only an answer change: other open copies keep their rows valid
+    return stale
+
+
+def _remember_tmp_id(question, tmp):
+    """settings['tmpId']: the editor's temporary id of a row it added, kept until the editor lists the row by its id."""
+    settings = dict(question.settings or {})
+    if tmp:
+        settings['tmpId'] = tmp
+    else:
+        settings.pop('tmpId', None)
+    if settings != (question.settings or {}):
+        question.settings = settings
+
+
+def _removals(existing, listed, removed):
+    """(ids to delete, ids kept although the editor removed them). removed=None: every row left out is deleted."""
+    if removed is None:
+        return [qid for qid in existing if qid not in listed], []
+    delete, kept = {}, {}
+    for entry in removed:
+        qid = entry.get('id') or ''
+        question = existing.get(qid)
+        if question is None or qid in listed:
+            continue  # another interview's row, an unknown id, or a row the editor still lists
+        if 'rowVersion' in entry and entry['rowVersion'] != question.row_version:
+            kept[qid] = True  # answered since the editor's copy: removing it would lose that answer
+        else:
+            delete[qid] = True
+    return list(delete), list(kept)
+
+
+def _final_order(listed_ids, stored, unlisted, section_of):
+    """The editor's rows in its order, each row it does not list placed right after the row it follows: its
+    settings.anchorId when the editor lists that row (it moves with it, into its section), else the row before it
+    when the interview was loaded (same section, if they shared one). Fills section_of for the unlisted rows."""
+    position = {str(q.id): n for n, q in enumerate(stored)}
+    placed = set(listed_ids) | unlisted
+    followers, front = {}, []
+    for question in stored:
+        qid = str(question.id)
+        if qid not in unlisted:
+            continue
+        anchor = (question.settings or {}).get('anchorId')
+        if anchor in listed_ids:
+            followers.setdefault(anchor, []).append(qid)
+            section_of[qid] = section_of[anchor]
+            continue
+        previous = next((p for p in reversed(stored[:position[qid]]) if str(p.id) in placed), None)
+        if previous is None:
+            front.append(qid)
+            section_of[qid] = question.section_title
+        else:
+            followers.setdefault(str(previous.id), []).append(qid)
+            same = previous.section_title == question.section_title
+            section_of[qid] = section_of[str(previous.id)] if same else question.section_title
+    order, pending = [], list(reversed(front + listed_ids))
+    while pending:
+        qid = pending.pop()
+        order.append(qid)
+        pending.extend(reversed(followers.get(qid, [])))
+    return order
 
 
 @transaction.atomic
-def replace_questions(interview, items):
-    """Broker save: the list is the full desired state (order = array order; missing ids are removed).
-
-    items: [{'id': str|None, 'text', 'answer', 'section', 'required', 'kind'?, 'columns'?, 'allowNa'?, 'confirmed'?,
-             'notApplicable'?, 'naReason'?}]
+def replace_questions(interview, items, removed=None):
+    """Broker save. items is the editor's list, in order:
+    [{'id': str|None, 'tmpId'?, 'text', 'answer', 'section', 'required', 'kind'?, 'columns'?, 'allowNa'?, 'confirmed'?,
+      'notApplicable'?, 'naReason'?, 'rowVersion'?}]
     Never called for a submitted interview: it is read-only once the seller submits.
+
+    removed=None (the Word import, older pages): the list is the whole interview and a row left out is deleted.
+    removed=[{'id', 'rowVersion'}] (the editor): only those rows are deleted, unless their answer changed since the
+    editor's copy; a row the editor does not know about (added by the seller, an approved suggestion or the AI after it
+    loaded) is kept, after the row it follows (_final_order).
+
+    An item whose rowVersion differs from the stored row was edited from an older copy: the answer was changed since
+    (by the seller, or the AI), so the row's answer is kept and only the broker's wording, place and rules apply.
+    Items without rowVersion (Word import, older pages) replace the answer as before.
+
+    A new row keeps its tmpId (settings['tmpId']) until a save lists it by id, so the same save arriving twice (a
+    retry after a lost reply, or the save sent as the tab closes while an autosave is on its way) updates that row
+    instead of adding it again.
     """
     lock(interview)
-    existing = {str(q.id): q for q in interview.questions.select_for_update()}
-    sections = _section_positions(items)
-    keep = set()
-    for position, item in enumerate(items):
+    stored = list(interview.questions.select_for_update().order_by('section_position', 'position'))
+    existing = {str(q.id): q for q in stored}
+    by_tmp = {q.settings['tmpId']: q for q in stored if (q.settings or {}).get('tmpId')}
+    result, rows, section_of, listed_ids = SaveResult(), {}, {}, []
+    for item in items:
+        tmp = item.get('tmpId')
         question = existing.get(item.get('id') or '')
-        if question is None:
-            question = Question(interview=interview)
-        kind = item.get('kind') if item.get('kind') in BLOCK_KINDS else (question.kind or 'question')
-        changed_answer = (question.answer or '') != item['answer']
-        question.section_title = item['section'][:200]
-        question.section_position = sections[item['section']]
-        question.position = position
-        question.prompt = item['text']
-        question.kind = kind
-        question.columns = [str(c)[:80] for c in (item.get('columns') or [])][:8] if kind == 'table' else []
-        question.is_required = item['required'] and kind != 'note'
-        if 'allowNa' in item:
-            question.allow_na = bool(item['allowNa'])
-        if kind == 'note':
-            item = {**item, 'answer': ''}
-            changed_answer = bool(question.answer)
-        if changed_answer:
-            question.answer = item['answer'] or None
-            question.answer_state = Question.AnswerState.PREFILLED if item['answer'] else Question.AnswerState.OPEN
-            question.prefill_source = 'Broker edit' if item['answer'] else None
-            question.confirmed_at = None
-        if item.get('confirmed') is True and question.answer:
-            # The broker confirms the answer (e.g. checked with the seller by phone).
-            question.answer_state, question.confirmed_at = Question.AnswerState.CONFIRMED, question.confirmed_at or timezone.now()
-        elif item.get('confirmed') is False and question.answer_state == Question.AnswerState.CONFIRMED and not changed_answer:
-            question.answer_state, question.confirmed_at = Question.AnswerState.PREFILLED, None
-        if item.get('notApplicable') and kind == 'question' and question.allow_na:  # Word import: "N/A - reason"
-            question.answer, question.answer_state, question.confirmed_at = None, Question.AnswerState.NOT_APPLICABLE, None
-            question.na_reason = (str(item.get('naReason') or '').strip() or question.na_reason or '')[:1000] or None
-        if question.answer_state == Question.AnswerState.NOT_APPLICABLE and not question.allow_na:
-            question.answer_state = Question.AnswerState.PREFILLED if question.answer else Question.AnswerState.OPEN
-        if question.pk and not question._state.adding:
-            question.row_version += 1
-        question.save()
-        keep.add(str(question.id))
-    interview.questions.exclude(id__in=keep).delete()
+        again = by_tmp.get(tmp) if question is None and tmp else None  # a new row this editor already saved
+        question = question or again or Question(interview=interview)
+        qid = str(question.id)
+        if qid in rows:
+            continue  # the same row twice: the first one counts
+        if _apply_item(question, item):
+            result.kept_answers.append(qid)
+        new = question._state.adding or again is not None
+        if new and tmp:
+            result.created[tmp] = qid
+        _remember_tmp_id(question, tmp if new else None)
+        rows[qid], section_of[qid] = question, item['section']
+        listed_ids.append(qid)
+    deleted, result.kept_rows = _removals(existing, set(rows), removed)
+    unlisted = {qid for qid in existing if qid not in rows and qid not in deleted}
+    rows.update({qid: existing[qid] for qid in unlisted})
+    sections = {}
+    for position, qid in enumerate(_final_order(listed_ids, stored, unlisted, section_of)):
+        question, section = rows[qid], section_of[qid][:200]
+        sections.setdefault(section, len(sections))
+        question.section_title, question.section_position, question.position = section, sections[section], position
+        if qid in unlisted:
+            question.save(update_fields=['section_title', 'section_position', 'position', 'updated_at'])
+        else:
+            question.save()
+    interview.questions.filter(id__in=deleted).delete()
     status = interview.status if interview.status in (Interview.Status.SENT, Interview.Status.IN_PROGRESS) else Interview.Status.EDITED
     bump(interview, status=status)
+    return result
 
 
 @transaction.atomic
@@ -223,6 +378,11 @@ def restore_version(interview, number, user_note=''):
     interview.questions.all().delete()
     rows = version.snapshot.get('questions') or []
     sections = _section_positions([{'section': r.get('section') or 'Company questionnaire'} for r in rows])
+    from deals.models import StoredFile
+
+    pictures = {str(f.id): f for f in StoredFile.objects.filter(
+        deal=interview.deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True,
+        id__in=[r['attachmentId'] for r in rows if r.get('attachmentId')])}
     for position, row in enumerate(rows):
         section = (row.get('section') or 'Company questionnaire')[:200]
         state = row.get('state') if row.get('state') in Question.AnswerState.values else Question.AnswerState.OPEN
@@ -233,6 +393,8 @@ def restore_version(interview, number, user_note=''):
             allow_na=row.get('allowNa', True), na_reason=row.get('naReason') or None,
             prefill_source=f'Restored from version {number}',
             confirmed_at=timezone.now() if state == Question.AnswerState.CONFIRMED else None,
+            # A picture removed from the deal's files since then is not restored; the block stays, without it.
+            attachment=pictures.get(row.get('attachmentId') or ''), settings=row.get('settings') or {},
         )
     keep_status = interview.status in (Interview.Status.SUBMITTED, Interview.Status.SENT, Interview.Status.IN_PROGRESS)
     note = f'Restored from version {number}' + (f': {user_note}' if user_note else '')
@@ -321,15 +483,18 @@ def regenerate(interview):
     if interview.status not in REGENERATE_STATUSES:
         raise ValueError('The interview was already sent to the seller; edit it instead of regenerating it')
     deal = interview.deal
-    current = list(interview.questions.select_for_update())
-    old = {normalize_prompt(q.prompt): q for q in current}
+    current = list(interview.questions.select_for_update().order_by('section_position', 'position'))
+    old = {normalize_prompt(q.prompt): q for q in current if q.kind == 'question'}
+    blocks, loose = _blocks_by_anchor(current)
     rows = _library_rows(deal.industry) + [(CLOSING_SECTION, CLOSING_PROMPT, 'generator')]
     prompts = [prompt for _section, prompt, _source in rows]
     intake = intake_answers(deal, prompts)
+    library = {normalize_prompt(p) for p in prompts}
+    tailored = [q for q in current if q.kind == 'question' and q.section_title in AI_SECTIONS and keeps_answer(q)
+                and normalize_prompt(q.prompt) not in library]
     interview.questions.all().delete()
-    sections, kept = {}, 0
+    entries, kept = [], 0  # (section, fields) in their new order
     for position, (section, prompt, _source) in enumerate(rows):
-        sections.setdefault(section, len(sections))
         previous = old.get(normalize_prompt(prompt))
         if previous and keeps_answer(previous):
             kept += 1
@@ -338,20 +503,40 @@ def regenerate(interview):
             answer, source = intake.get(position, (None, None))
             fields = {'answer': answer, 'prefill_source': source,
                       'answer_state': Question.AnswerState.PREFILLED if answer else Question.AnswerState.OPEN}
-        Question.objects.create(
-            interview=interview, section_title=section[:200], section_position=sections[section], position=position,
-            prompt=prompt, is_required=prompt != CLOSING_PROMPT, **fields,
-        )
-    library = {normalize_prompt(p) for p in prompts}
-    tailored = [q for q in current if q.section_title in AI_SECTIONS and keeps_answer(q)
-                and normalize_prompt(q.prompt) not in library]
-    for position, question in enumerate(tailored, start=len(rows)):
-        Question.objects.create(
-            interview=interview, section_title=question.section_title,
-            section_position=len(sections) + AI_SECTIONS.index(question.section_title), position=position,
-            prompt=question.prompt, is_required=question.is_required, kind=question.kind, columns=question.columns,
-            allow_na=question.allow_na, **_answer_fields(question),
-        )
+        entries.append((section, {'prompt': prompt, 'is_required': prompt != CLOSING_PROMPT, **fields}))
+        entries += [(section, _copy_fields(block)) for block in blocks.pop(normalize_prompt(prompt), [])]
+    ai_entries = []
+    for question in tailored:
+        ai_entries.append((question.section_title, _copy_fields(question)))
+        ai_entries += [(question.section_title, _copy_fields(b)) for b in blocks.pop(normalize_prompt(question.prompt), [])]
+    # Blocks whose question is gone stay in their section, after the library questions.
+    entries += [(block.section_title, _copy_fields(block)) for block in loose + [b for group in blocks.values() for b in group]]
+    entries += ai_entries
+    sections = {}
+    for position, (section, fields) in enumerate(entries):
+        sections.setdefault(section[:200], len(sections))
+        Question.objects.create(interview=interview, section_title=section[:200], section_position=sections[section[:200]],
+                                position=position, **fields)
     kept += len(tailored)
     bump(interview, status=Interview.Status.EDITED, approved_at=None)
     return kept, len(rows) + len(tailored)
+
+
+def _blocks_by_anchor(current):
+    """The broker's notes, tables, charts and pictures, by the question each follows ({normalized prompt: [block]}),
+    and those before any question."""
+    anchored, loose, anchor = {}, [], None
+    for question in current:
+        if question.kind == 'question':
+            anchor = normalize_prompt(question.prompt)
+        elif anchor is None:
+            loose.append(question)
+        else:
+            anchored.setdefault(anchor, []).append(question)
+    return anchored, loose
+
+
+def _copy_fields(question):
+    return {'prompt': question.prompt, 'is_required': question.is_required, 'kind': question.kind,
+            'columns': question.columns, 'allow_na': question.allow_na, 'attachment_id': question.attachment_id,
+            'settings': question.settings or {}, **_answer_fields(question)}

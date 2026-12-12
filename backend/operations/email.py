@@ -17,15 +17,17 @@ from dealhack.tasks import JobFailed, enqueue, handler
 from .models import EmailMessage
 
 
-def queue_email(*, kind, deal, to, subject, template, context, dedupe_key, cc=None):
-    """Create the outbox row and its delivery job once per dedupe_key. Returns (message, created)."""
+def queue_email(*, kind, deal, to, subject, template, context, dedupe_key, cc=None, attachments=None):
+    """Create the outbox row and its delivery job once per dedupe_key. Returns (message, created).
+    attachments: StoredFile rows sent with the message (read from private storage at delivery)."""
     html = render_to_string(f'emails/{template}.html', context)
     text = '\n'.join(line.strip() for line in strip_tags(html).splitlines() if line.strip())
+    files = [{'fileId': str(f.id), 'name': f.original_name, 'mime': f.mime_type} for f in attachments or []]
     with transaction.atomic():
         message, created = EmailMessage.objects.get_or_create(
             dedupe_key=dedupe_key[:200],
             defaults={'deal': deal, 'kind': kind, 'recipients': list(to), 'cc': list(cc or []),
-                      'subject': subject[:255], 'body_html': html, 'body_text': text},
+                      'subject': subject[:255], 'body_html': html, 'body_text': text, 'attachments': files},
         )
         if not created:
             return message, False
@@ -51,6 +53,8 @@ def deliver_email(job):
                                    message.recipients, cc=message.cc or None)
     email.extra_headers['Message-ID'] = make_msgid(domain='dealhack.local')
     email.attach_alternative(message.body_html, 'text/html')
+    for item in message.attachments or []:
+        email.attach(item['name'], _file_bytes(item['fileId']), item['mime'])
     try:
         email.send(fail_silently=False)
     except Exception as exc:
@@ -65,6 +69,13 @@ def deliver_email(job):
     return {**job.checkpoint, 'accepted_at': message.accepted_at.isoformat()}
 
 
+def _file_bytes(file_id):
+    from deals.models import StoredFile
+    from deals.storage import file_path
+
+    return file_path(StoredFile.objects.get(id=file_id)).read_bytes()
+
+
 def resend(message):
     """A new outbox row (same content, recipients and deal) for a failed message, delivered by its own job."""
     root = message.dedupe_key.split(':retry:')[0]
@@ -72,13 +83,38 @@ def resend(message):
     with transaction.atomic():
         new = EmailMessage.objects.create(
             deal=message.deal, kind=message.kind, recipients=message.recipients, cc=message.cc, subject=message.subject,
-            body_html=message.body_html, body_text=message.body_text, dedupe_key=f'{root[:180]}:retry:{count}')
+            body_html=message.body_html, body_text=message.body_text, attachments=message.attachments,
+            dedupe_key=f'{root[:180]}:retry:{count}')
         job, _ = create_job(kind='deliver_email', idempotency_key=f'email:{new.id}', deal=message.deal)
         job.checkpoint = {'email_id': str(new.id)}
         job.save(update_fields=['checkpoint', 'updated_at'])
     enqueue(job)
     new.refresh_from_db()
     return new
+
+
+# What a broker reads for a provider error; the raw "ExceptionName: detail" stays in EmailMessage.error for
+# administrators. First match wins: (words that must all appear, lower case) -> plain sentence.
+FRIENDLY_ERRORS = [
+    (('authentication',), 'The email server rejected the login. An administrator needs to check the email settings.'),
+    (('recipientsrefused',), 'The email server refused the recipient address. Check the address, then retry.'),
+    (('senderrefused',), 'The email server refused the sender address. An administrator needs to check the email settings.'),
+    (('refused',), 'The email server refused the connection. Retry in a few minutes; if it keeps failing, an '
+                   'administrator needs to check the email settings.'),
+    (('timeout',), 'The email server did not answer in time. Retry in a few minutes.'),
+    (('timed out',), 'The email server did not answer in time. Retry in a few minutes.'),
+    (('getaddrinfo',), 'The email server could not be found. An administrator needs to check the email settings.'),
+    (('gaierror',), 'The email server could not be found. An administrator needs to check the email settings.'),
+]
+GENERIC_ERROR = 'The email provider reported an error. Retry, or ask an administrator to check the email settings.'
+
+
+def friendly_error(error):
+    """A provider error in plain words for brokers ('' when there is none)."""
+    text = str(error or '').strip().lower()
+    if not text:
+        return ''
+    return next((plain for words, plain in FRIENDLY_ERRORS if all(w in text for w in words)), GENERIC_ERROR)
 
 
 def latest_email(deal, kind):

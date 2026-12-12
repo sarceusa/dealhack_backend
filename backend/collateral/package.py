@@ -12,10 +12,13 @@ import hashlib
 import re
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
-from deals.permissions import user_role, visible_deals
+from deals.permissions import deal_role, visible_deals
 from deals.validity import validity
+from interviews.invites import OUTBOX_LABEL
+from operations.email import GENERIC_ERROR, friendly_error
 
 from . import admin_form, listing_rules
 from .calendar import brand_timezone, brand_today, calendar_for, holidays, primary_slot
@@ -130,7 +133,7 @@ def package_check(deal):
         'Listing content not approved' if not listing else f'Marketplace {len(marketplace):,}/{listing_rules.MARKETPLACE_MAX:,} characters')
     overview = (listing.overview or {}) if listing else {}
     req('Approved Company Overview', listing and all(str(overview.get(k) or '').strip()
-                                                    for k, _, required in listing_rules.OVERVIEW_SECTIONS if required),
+                                                    for k, _, required in listing_rules.overview_sections(deal) if required),
         'Approved Company Overview missing')
     artifacts = artifact_check(deal)
     req('Required deliverables (artifact registry)', artifacts['complete'],
@@ -141,14 +144,16 @@ def package_check(deal):
 
 
 def package_hash(deal):
-    """Fingerprint of what the administrator receives: the form lines, the listing and the reserved slot."""
+    """Fingerprint of what the administrator receives: the form lines, the listing and the reserved slot. Not the stored
+    form file: it is rebuilt on every prepare, and an unchanged package keeps its acknowledgement (whether the form is
+    up to date is checked by the artifact registry)."""
     launch = _launch(deal)
     slot = _slot(launch)
     listing, info = _info(deal)
     if info is None or launch is None:
         return None
     lines = admin_form.lines(info, launch, slot, listing_rules.representation(deal))
-    raw = repr((lines, str(listing.id), str(slot.id) if slot else '', str(info.form_file_id or '')))
+    raw = repr((lines, str(listing.id), str(slot.id) if slot else ''))
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
@@ -159,8 +164,8 @@ def current_events(launch, current_hash):
 
 
 def record_event(deal, kind, note, user):
-    if user_role(user) not in ('admin', 'owner'):
-        raise PackageError('Only an administrator records package acknowledgement or publication', status=403)
+    if deal_role(user, deal) not in ('admin', 'owner'):
+        raise PackageError('Only an administrator of this brand records package acknowledgement or publication', status=403)
     if kind not in EVENT_KINDS:
         raise PackageError(f'kind must be one of: {", ".join(EVENT_KINDS)}')
     check = package_check(deal)
@@ -188,6 +193,13 @@ def state_of_package(deal):
 
 # ---- launch states ------------------------------------------------------------------------------
 
+def _accepted_text(email):
+    """Provider acceptance as the broker sees it (Step 2's rule: the development outbox never claims an email)."""
+    if not settings.EMAIL_DELIVERS:
+        return OUTBOX_LABEL
+    return f'Accepted by the email provider {timezone.localtime(email.accepted_at):%b %d, %Y %I:%M %p}'
+
+
 def launch_states(deal, check=None):
     launch = _launch(deal)
     if launch is None:
@@ -205,10 +217,10 @@ def launch_states(deal, check=None):
     rows = [
         ('Calendar proposal', 'done' if slot else 'pending', f'Free slot found: {when}' if slot else 'No slot chosen yet'),
         ('Calendar reservation', 'done' if slot else 'pending', f'Reserved for {when}' if slot else 'Not reserved'),
-        ('Calendar write confirmation', 'done' if slot and state['schedule']['state'] == 'current' else
-         ('stale' if state['schedule']['state'] == 'stale' else 'pending'),
-         'Read back from the brand calendar' if slot and state['schedule']['state'] == 'current' else
-         (state['schedule']['reason'] or 'Not confirmed')),
+        # The brand's calendar (Google Sheet) is not written yet: the slot is only in DealHack's own calendar.
+        ('Calendar write confirmation', 'stale' if state['schedule']['state'] == 'stale' else 'pending',
+         "Saved in DealHack's calendar — the brand's Google Sheet is not connected yet"
+         if slot and state['schedule']['state'] == 'current' else (state['schedule']['reason'] or 'Not confirmed')),
         ('Package prepared', 'done' if current else ('stale' if state['package']['state'] == 'stale' else 'pending'),
          'Listing Info for Admin prepared and complete' if current else
          (state['package']['reason'] if state['package']['state'] != 'current' else
@@ -216,8 +228,9 @@ def launch_states(deal, check=None):
         ('Email prepared', 'done' if email else 'pending',
          f"Queued to {', '.join(email.recipients)}" if email else 'Not prepared'),
         ('Provider acceptance', 'done' if email and email.accepted_at else ('failed' if email and email.status == 'failed' else 'pending'),
-         f'Accepted by the mail provider {email.accepted_at:%b %d %H:%M}' if email and email.accepted_at else
-         (email.error or 'Sending failed') if email and email.status == 'failed' else 'Not accepted yet'),
+         _accepted_text(email) if email and email.accepted_at else
+         f'Not sent. {friendly_error(email.error) or GENERIC_ERROR}' if email and email.status == 'failed'
+         else 'Not accepted yet'),
         ('Administrative acknowledgement', 'done' if last['admin_ack'] else 'pending',
          f"Recorded by {last['admin_ack']['by']}" + (f": {last['admin_ack']['note']}" if last['admin_ack']['note'] else '')
          if last['admin_ack'] else 'Not acknowledged by an administrator'),

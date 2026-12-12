@@ -46,10 +46,12 @@ def followup_candidates(deal):
     interview = deal.interviews.order_by('-created_at').first()
     if interview is None:
         return []
+    from interviews.blocks import answerable
+
     rows = []
     for number, q in enumerate(interview.questions.all(), start=1):
-        if q.section_title == FOLLOWUP_SECTION:
-            continue
+        if q.section_title == FOLLOWUP_SECTION or not answerable(q.kind):
+            continue  # a note or a picture has nothing to follow up
         answer = (q.answer or '').strip()
         if q.answer_state == 'open' or not answer and q.answer_state != 'not_applicable':
             reason = 'Unanswered'

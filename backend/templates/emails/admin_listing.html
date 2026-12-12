@@ -1,8 +1,19 @@
 {% extends "emails/base.html" %}{% block body %}
 <p>Hello,</p>
-<p>Please list the following {% if relaunch %}<strong>relaunch</strong>{% else %}deal{% endif %} ({{ deal_code }}). The Listing Info for Admin form is attached to the deal record.</p>
+<p>Please list the following {% if relaunch %}<strong>relaunch</strong>{% else %}deal{% endif %} ({{ deal_code }}).{% if updated %} <strong>This replaces the package sent earlier.</strong>{% endif %} The Listing Info for Admin form is attached as a Word document.</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:18px 0">
 {% for kind, label, value in lines %}<tr><td style="padding:8px 0;border-bottom:1px solid #e3e7ee;vertical-align:top;width:42%;font-weight:600">{{ label }}</td><td style="padding:8px 0;border-bottom:1px solid #e3e7ee">{{ value|linebreaksbr }}</td></tr>
 {% endfor %}</table>
-<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Open the deal package</a></p>
+<h3 style="font-size:16px;margin:26px 0 8px">Marketplace Content</h3>
+<p style="margin:0 0 6px;color:#6b7385;font-size:13px">For BizBuySell and the other listing sites.</p>
+{% for paragraph in marketplace %}<p>{{ paragraph|linebreaksbr }}</p>
+{% endfor %}
+<h3 style="font-size:16px;margin:26px 0 8px">Company Overview</h3>
+<p style="margin:0 0 6px;color:#6b7385;font-size:13px">For the brokerage website.</p>
+{% for label, text in overview %}<p>{% if label %}<strong>{{ label }}</strong><br>{% endif %}{{ text|linebreaksbr }}</p>
+{% endfor %}
+<h3 style="font-size:16px;margin:26px 0 8px">Deal documents</h3>
+<ul style="padding-left:20px;margin:0 0 18px">
+{% for label, url in links %}<li style="margin:4px 0"><a href="{{ url }}" style="color:#142b4c">{{ label }}</a></li>
+{% endfor %}</ul>
 {% endblock %}

@@ -17,7 +17,7 @@ INTAKE = ('company_name', 'website', 'owner_name', 'owner_email', 'owner_phone',
           'broker_notes', 'price_type', 'asking_price', 'reported_earnings', 'sba_status', 'code_name', 'descriptor',
           'anonymity_terms')
 QUESTION = ('section_title', 'section_position', 'position', 'prompt', 'answer', 'answer_state', 'is_required',
-            'na_reason', 'allow_na', 'kind', 'columns')
+            'na_reason', 'allow_na', 'kind', 'columns', 'settings')  # pictures are files: not copied
 
 
 class BackupError(ValueError):

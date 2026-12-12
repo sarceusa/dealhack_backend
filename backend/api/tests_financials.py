@@ -22,6 +22,12 @@ class ReconcileUnitTest(ApiTestBase):
             self.assertIn(text, reasons)
         self.assertEqual(reconcile([]), ['Add at least one year of financial results.'])
 
+    def test_sample_figures_from_the_old_prototype_button_cannot_be_approved(self):
+        # The removed "Load sample extraction" button saved fictional figures under this note; even ticked as
+        # verified they must never reach the CIM.
+        sample = clean_rows([{**GOOD[0], 'sourceNote': 'Sample extraction (fictional) — check against the statement'}])
+        self.assertIn('sample (fictional) figures', ' '.join(reconcile(sample)))
+
     def test_parentheses_are_negative(self):
         self.assertEqual(clean_rows([{**GOOD[0], 'ebitda': '(5,000)'}])[0]['ebitda'], -5000)
 

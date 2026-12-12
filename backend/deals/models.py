@@ -114,9 +114,10 @@ class StoredFile(BaseModel):
     source_platform = models.CharField(max_length=60, null=True, blank=True)
     license_name = models.CharField(max_length=120, null=True, blank=True)
     license_url = models.CharField(max_length=1000, null=True, blank=True)
-    # Where an image appears in the CIM: 'cover' or 'page:<n>' (IMG-01). Provenance stays in source_platform /
-    # license_name and is never printed in buyer-facing material.
-    cim_use = models.CharField(max_length=20, null=True, blank=True)
+    # Where an image appears in the CIM: 'cover', 'key:<page key>' (follows the page wherever it moves) or 'page:<n>'
+    # (a page without a key) (IMG-01). Provenance stays in source_platform / license_name and is never printed in
+    # buyer-facing material.
+    cim_use = models.CharField(max_length=80, null=True, blank=True)
     uploaded_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     uploaded_by_seller = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)

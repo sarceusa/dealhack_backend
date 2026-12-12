@@ -149,8 +149,9 @@ class LaunchTest(ListingTestBase):
         self.assertIn('broker@example.com', message.cc)
         html = message.alternatives[0][0]
         self.assertIn('Showcase', html)
-        self.assertIn(f'PM - {day:%b}', html)
-        self.assertIn('Website, BBS, etc.', html)
+        self.assertIn(f'{day:%b} {day.day}', html)  # one blast: "Dec 4th", as in the approved emails
+        self.assertIn('Website, BBS', html)
+        self.assertNotIn('Website, BBS, etc.', html)  # a restricted channel list is exact
         # Saving the same package again does not resend.
         self.assertEqual(self.launch(day).status_code, 200)
         self.assertEqual(len(mail.outbox), 1)
@@ -164,17 +165,17 @@ class LaunchTest(ListingTestBase):
         past = timezone.localdate() - timedelta(days=7)
         self.assertEqual(self.launch(past).status_code, 400)
 
-    def test_double_booking_suggests_next_slot(self):
+    def test_double_booking_moves_to_the_next_free_slot(self):
         self.approve_cim()
         self.approve_listing()
-        day = next_weekday()
+        day = next_weekday(6)  # clear of the slot approval reserved
         Slot.objects.create(organization=self.wc, slot_date=day, period='pm', status='reserved')
         Slot.objects.create(organization=self.wc, slot_date=day, period='am', status='reserved')
-        refused = self.launch(day, 'PM')
-        self.assertEqual(refused.status_code, 409)
-        body = refused.json()
-        self.assertIn('already booked', body['error'])
-        self.assertEqual(body['suggestion'], {'blastDate': next_business_day(day).isoformat(), 'blastPeriod': 'PM'})
+        moved = self.launch(day, 'PM')
+        self.assertEqual(moved.status_code, 200, moved.content)
+        self.assertIn('already booked', moved.json()['notice'])
+        launch = moved.json()['deal']['launch']
+        self.assertEqual((launch['blastDate'], launch['blastPeriod']), (next_business_day(day).isoformat(), 'PM'))
 
     def test_no_admin_address_still_reserves(self):
         self.wc.email_recipients = {}
@@ -237,6 +238,7 @@ class RelaunchTest(ListingTestBase):
 class ReminderTest(ListingTestBase):
     def test_reminder_once_after_24_hours(self):
         self.approve_cim()
+        self.assertEqual(self.send('patch', f'{self.url}/listings', GOOD).status_code, 200)  # content is waiting
         self.assertEqual(remind_stale(), 0)
         later = timezone.now() + timedelta(hours=25)
         self.assertEqual(remind_stale(later), 1)

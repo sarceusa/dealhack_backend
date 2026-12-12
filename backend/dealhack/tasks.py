@@ -1,4 +1,5 @@
 """Durable job lifecycle. Each job kind has a registered handler; a kind without one fails CLOSED (blocked)."""
+import logging
 import threading
 from datetime import timedelta
 
@@ -9,11 +10,18 @@ from django.utils import timezone
 
 from operations.models import Job
 
-# A running job whose worker has not finished within this time is treated as stalled.
+log = logging.getLogger(__name__)
+
+# A running job without a sign of life (Job.updated_at: operations.ai._alive, progress saves) for this long is stalled.
 STALE_AFTER = timedelta(minutes=15)
+# Every job is enqueued as it is created, so one still queued after this long lost its thread (e.g. a restart).
+QUEUED_AFTER = timedelta(minutes=2)
+# Jobs run again per scheduled run (they run one after another; the next run picks up the rest).
+RECOVER_LIMIT = 10
 HANDLERS = {}
 # Kinds too slow to run inside a web request (seconds to minutes: rendering, AI calls that wait out rate limits).
-SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring'}
+SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring', 'cim_write', 'cim_autodraft', 'cim_editor_review',
+              'listing_write'}
 
 
 class JobBlocked(Exception):
@@ -55,15 +63,45 @@ def _start_thread(job_id):
     threading.Thread(target=work, name=f'job-{job_id}', daemon=True).start()
 
 
+def stalled_jobs(now):
+    return Job.objects.filter(status=Job.Status.RUNNING, updated_at__lt=now - STALE_AFTER)
+
+
 @shared_task(name='dealhack.dispatch_jobs')
 def dispatch_jobs():
     # Celery beat re-enqueues committed jobs; the idempotency key is unique in PostgreSQL.
-    stale_before = timezone.now() - STALE_AFTER
     ids = list(Job.objects.filter(status=Job.Status.QUEUED).values_list('id', flat=True)[:50])
-    ids += list(Job.objects.filter(status=Job.Status.RUNNING, started_at__lt=stale_before).values_list('id', flat=True)[:50])
+    ids += list(stalled_jobs(timezone.now()).values_list('id', flat=True)[:50])
     for job_id in set(ids):
         run_job.delay(str(job_id))
     return len(ids)
+
+
+def run_due(now=None, limit=RECOVER_LIMIT):
+    """The periodic work, once, for a deployment without a Celery worker and beat (JOBS_INLINE; manage.py
+    run_scheduled, started by the Dockerfile): the 24-hour listing reminders, then the jobs whose runner was lost
+    (queued and untouched for QUEUED_AFTER, or running without a sign of life for STALE_AFTER), run here.
+    One part failing does not stop the other; errors are returned and logged."""
+    from collateral.listings import remind_stale
+
+    now = now or timezone.now()
+    result = {'reminders': 0, 'jobs': 0, 'errors': []}
+    try:
+        result['reminders'] = remind_stale(now)
+    except Exception as exc:  # noqa: BLE001 - logged and reported; the job recovery still runs
+        log.exception('Scheduled listing reminders failed')
+        result['errors'].append(f'reminders: {type(exc).__name__}: {exc}')
+    lost = Job.objects.filter(status=Job.Status.QUEUED, updated_at__lt=now - QUEUED_AFTER).order_by('updated_at')
+    ids = list(lost.values_list('id', flat=True)[:limit])
+    ids += list(stalled_jobs(now).order_by('updated_at').values_list('id', flat=True)[:limit - len(ids)])
+    for job_id in ids:
+        try:
+            run_job.run(str(job_id))
+            result['jobs'] += 1
+        except Exception as exc:  # noqa: BLE001 - run_job records handler errors itself; this is the lock or the DB
+            log.exception('Scheduled run of job %s failed', job_id)
+            result['errors'].append(f'job {job_id}: {type(exc).__name__}: {exc}')
+    return result
 
 
 def _finish(job_id, status, error=None, checkpoint=None):
@@ -85,7 +123,8 @@ def run_job(self, job_id):
         job = Job.objects.select_for_update().get(id=job_id)
         if job.status in (Job.Status.SUCCEEDED, Job.Status.BLOCKED, Job.Status.FAILED):
             return job.status
-        if job.status == Job.Status.RUNNING and job.started_at and job.started_at > now - STALE_AFTER:
+        # A long job (AI runs wait out rate limits) is alive while it keeps touching updated_at, whenever it started.
+        if job.status == Job.Status.RUNNING and job.updated_at > now - STALE_AFTER:
             return 'already running'
         if job.attempts >= job.max_attempts:
             job.status = Job.Status.FAILED
@@ -117,6 +156,6 @@ def run_job(self, job_id):
 
 def register_handlers():
     """Import modules that register handlers (called from AppConfig.ready)."""
-    from collateral import cim  # noqa: F401
+    from collateral import cim, editor, listing_writer, writer  # noqa: F401
     from interviews import prefill, tailoring  # noqa: F401
     from operations import email  # noqa: F401

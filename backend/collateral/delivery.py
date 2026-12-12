@@ -93,8 +93,8 @@ def build_zip(deal):
             manifest['missing'].append({'slot': 'cim_pdf', 'reason': 'PDF conversion unavailable on this server'})
         values = payload(listing)
         archive.writestr('2_Listing/Marketplace_Content.txt', values['marketplace'])
-        overview = '\n\n'.join(f"{label}\n{values['overview'][key]}" for key, label, _ in listing_rules.OVERVIEW_SECTIONS
-                                 if values['overview'].get(key))
+        overview = '\n\n'.join(values['overview'][key] if key == 'intro' else f"{label}\n{values['overview'][key]}"
+                               for key, label, _ in listing_rules.overview_sections(deal) if values['overview'].get(key))
         archive.writestr('2_Listing/Company_Overview.txt', overview)
         manifest['files'] += [{'slot': 'marketplace', 'name': '2_Listing/Marketplace_Content.txt'},
                               {'slot': 'overview', 'name': '2_Listing/Company_Overview.txt'}]
