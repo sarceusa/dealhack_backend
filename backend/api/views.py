@@ -243,13 +243,13 @@ def login_view(request):
 @api_view('POST')
 def mfa_setup(request):
     secret, url = mfa.start_setup(request.user)
-    return JsonResponse({'secret': secret, 'otpauthUrl': url})
+    return JsonResponse({'secret': secret, 'otpauthUrl': url, 'qr': mfa.qr_data_uri(url)})
 
 
 @api_view('POST')
 def mfa_enable(request):
     if not mfa.enable(request.user, read_json(request).get('code')):
-        raise ApiError('That code is not valid. Start setup again if needed.')
+        raise ApiError("That code doesn't match this key. Scan the new QR code (delete any older DealHack entry in your app), make sure your device's time is set automatically, or start setup again.")
     AuditEvent.objects.create(actor=request.user, action='mfa.enabled', object_type='user', object_id=str(request.user.id))
     return JsonResponse({'user': serialize_user(request.user)})
 
@@ -530,10 +530,10 @@ def deal_files(request, deal_id):
     notice = None
     if getattr(stored, 'reused', False):
         notice = f'This picture is already on the deal as "{stored.original_name}"; that copy is used.'
-    elif category == 'financial' and Path(upload.name).suffix.lower() in ('.xlsx', '.csv'):
-        from deals.financials import import_spreadsheet
+    elif category == 'financial' and Path(upload.name).suffix.lower() in ('.xlsx', '.csv', '.pdf'):
+        from deals.financials import import_statement
 
-        notice = import_spreadsheet(deal, stored, request.user)
+        notice = import_statement(deal, stored, request.user)
     deal.refresh_from_db()
     payload = {'file': serialize_file(stored), 'deal': serialize_deal(deal, detail=True)}
     if category == 'image':

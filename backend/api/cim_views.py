@@ -40,9 +40,9 @@ def cim_revision(request, deal_id):
     data = read_json(request)
     # {"page": n} revises that page, {"page": null} the whole CIM; with no page field, "page N" in the text picks it.
     item = call(cim_service.request_revision, deal, data.get('instruction'), request.user, data.get('category'),
-                data.get('page'), 'page' not in data)
+                data.get('page'), 'page' not in data, data.get('scope') or None)
     audit(request, 'cim.revision_requested', deal, {'review_item': str(item.id), 'category': item.category,
-                                                    'page': item.page_number})
+                                                    'scope': item.scope, 'page': item.page_number})
     item.refresh_from_db()
     if item.status == 'rejected':  # an error keeps the request in the broker's queue, to send again later
         raise ApiError(f'Revision not applied: {cim_service.revision_error(item)}.', status=409)
@@ -184,6 +184,64 @@ def cim_retry_render(request, deal_id):
               f"Rendering is still {state['status']}: {state['error']}" if state['status'] in ('blocked', 'failed') else
               'Rendering again.')
     return deal_response(deal, notice=notice)
+
+
+@api_view('GET', 'POST')
+def stock_images(request, deal_id):
+    """Free stock photos from Unsplash (IMG-01, D52). GET: whether search is connected and a suggested query; with
+    ?q= and slot=cover|page, the results. POST {photoId}: add the photo to the deal's pictures."""
+    deal = get_deal(request, deal_id)
+    return stock_add(request, deal) if request.method == 'POST' else stock_search(request, deal)
+
+
+def stock_search(request, deal):
+    from collateral import stock
+
+    base = {'connected': stock.connected(), 'unsplashUrl': stock.utm(stock.UNSPLASH_HOME)}
+    query = request.GET.get('q')
+    if query is None:
+        return JsonResponse({**base, 'suggested': stock.suggested_query(deal)})
+    try:
+        found = stock.search(deal, query, request.GET.get('slot') or 'page')
+    except stock.StockError as exc:
+        raise ApiError(str(exc), status=exc.status)
+    return JsonResponse({**base, **found})
+
+
+def stock_add(request, deal):
+    """Store the chosen photo like an uploaded picture (metadata stripped), with private provenance; a job triggers
+    Unsplash's download endpoint. The same photo added again returns the file already on the deal."""
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from collateral import stock
+    from dealhack.services.jobs import create_job
+    from dealhack.tasks import enqueue
+    from deals.models import StoredFile
+
+    from .views import save_upload
+
+    photo_id = str(read_json(request).get('photoId') or '')
+    live = StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True)
+    if photo_id and live.filter(provenance__provider='unsplash', provenance__id=photo_id).exists():
+        return deal_response(deal, notice='This photo is already on the deal.')
+    try:
+        data, provenance = stock.fetch(photo_id)
+    except stock.StockError as exc:
+        raise ApiError(str(exc), status=exc.status)
+    upload = SimpleUploadedFile(f'unsplash-{photo_id}.jpg', data, content_type='image/jpeg')
+    stored = save_upload(deal, upload, 'image', request.user)
+    if getattr(stored, 'reused', False):
+        return deal_response(deal, notice='This picture is already on the deal.')
+    stored.source_platform = 'unsplash'
+    stored.license_name = stock.LICENCE
+    stored.license_url = provenance['photoUrl'][:1000]
+    stored.provenance = provenance
+    stored.save(update_fields=['source_platform', 'license_name', 'license_url', 'provenance', 'updated_at'])
+    audit(request, 'cim.stock_image_added', deal, {'file': str(stored.id), 'photo': photo_id})
+    job, created = create_job(kind=stock.DOWNLOAD_KIND, idempotency_key=f'unsplash-download:{stored.id}', deal=deal)
+    if created:
+        enqueue(job)
+    return deal_response(deal, notice='Photo added. Choose where it appears below.')
 
 
 @api_view('PATCH')

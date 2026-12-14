@@ -25,6 +25,29 @@ def qa_pack(request, deal_id):
 
 
 @api_view('POST')
+def qa_draft(request, deal_id):
+    """Draft answers with AI: fills only the empty answers, from the approved CIM (collateral.qa_writer)."""
+    from collateral import qa_writer
+    from operations.ai import quick_calls
+
+    deal = get_deal(request, deal_id)
+    try:
+        with quick_calls():  # inside the request: one try per model, no waiting out a rate limit
+            result = qa_writer.draft(deal)
+    except qa.QaError as exc:
+        raise ApiError(str(exc), status=exc.status)
+    drafted, empty = result['drafted'], result['empty']
+    audit(request, 'qa.ai_drafted', deal, {'version': result['pack'].number if result['pack'] else 0,
+                                           'drafted': drafted, 'leftEmpty': empty})
+    if not drafted:
+        return qa_payload(deal, notice='The approved CIM does not answer these questions. Their answers are still empty.')
+    notice = (f'The AI drafted {drafted} answer{"s" if drafted != 1 else ""}. Fact-check each one before approval.'
+              + (f' {empty} question{"s" if empty != 1 else ""} could not be answered from the approved CIM.' if empty else '')
+              + (f' {result["problem"]}' if result['problem'] else ''))
+    return qa_payload(deal, notice=notice)
+
+
+@api_view('POST')
 def qa_approve(request, deal_id):
     deal = get_deal(request, deal_id)
     try:

@@ -5,9 +5,11 @@ data's sensitivity and meets the task's measured score, refuses to exceed a deal
 cached output, escalates to a stronger tier when a result fails validation, and writes one AiCall row
 per attempt. Providers are adapters; "mock" runs locally for development and tests.
 """
+import base64
 import contextvars
 import hashlib
 import json
+import logging
 import re
 import time
 import urllib.error
@@ -22,6 +24,8 @@ from django.utils import timezone
 from dealhack.services.model_policy import NoCompliantModel, choose_model
 
 from .models import AiCacheEntry, AiCall, AiModel, Job
+
+logger = logging.getLogger(__name__)
 
 TIER_ORDER = ['local', 'free', 'economy', 'premium']
 
@@ -151,6 +155,21 @@ def _mock_listing(data):
             'bbsSubtitle': 'Documented Processes | Growth Potential'}
 
 
+def _mock_qa(data):
+    """Buyer Q&A drafting (collateral.qa_writer): for each question, the first sentence of the CIM page sharing the most
+    words with it (the material's own words, so nothing is invented); empty when no page shares a word."""
+    words = lambda text: {w for w in re.findall(r'[a-z]{4,}', str(text).lower())}  # noqa: E731
+    pages = [(words(f"{p.get('title', '')} {p.get('text', '')}"), str(p.get('text') or '').strip())
+             for p in data.get('facts', {}).get('cim', [])]
+    answers = []
+    for question in data.get('questions', []):
+        asked = words(question.get('question'))
+        shared, text = max(((len(asked & page_words), text) for page_words, text in pages), default=(0, ''))
+        sentence = re.split(r'(?<=[.!?])\s+', text, maxsplit=1)[0] if shared and text else ''
+        answers.append({'index': question.get('index'), 'answer': sentence})
+    return {'answers': answers}
+
+
 def _mock_listing_edit(data):
     """The listing's "Ask AI to change" box: the text as sent (the mock cannot follow an instruction)."""
     text = data.get('text')
@@ -190,10 +209,32 @@ def _mock_fix(data):
     return {'pages': pages}
 
 
+IMAGE_TOKENS = 2048  # what one image counts as (Groq's vision models), for routing, limits and cost estimates
+
+
+def groq_name(model):
+    """The Groq model a row calls: GROQ_MODEL renames the text model; a vision row always keeps its own name."""
+    return model.name if model.supports_images else (settings.GROQ_MODEL or model.name)
+
+
+def _check_images(model, images):
+    if images and not model.supports_images:
+        raise AiBlocked(f'The model "{model.name}" cannot see images.')
+
+
+def vision_available(task_type='cim_image_review', confidential=True):
+    """True when an approved, active model that can see images may be used for this task."""
+    try:
+        ordered_models(task_type, confidential, 0.0, 'local', 'premium', IMAGE_TOKENS, images=True)
+    except AiBlocked:
+        return False
+    return True
+
+
 class MockProvider:
     """Deterministic local stand-in. Produces predictable output shaped like the real task results."""
 
-    def complete(self, model, system, prompt, task_type):
+    def complete(self, model, system, prompt, task_type, images=None):
         if task_type == 'interview_tailoring':
             data = json.loads(prompt.split('\n', 1)[1]) if '\n' in prompt else {}
             industry = data.get('industry') or 'this industry'
@@ -220,6 +261,14 @@ class MockProvider:
             text = json.dumps(_mock_listing(_request(prompt)))
         elif task_type == 'listing_edit':
             text = json.dumps(_mock_listing_edit(_request(prompt)))
+        elif task_type == 'qa_draft':
+            text = json.dumps(_mock_qa(_request(prompt)))
+        elif task_type == 'financial_extract':
+            text = json.dumps({'rows': []})  # never invents figures, not even in development
+        elif task_type == 'interview_editor_review':
+            text = json.dumps({'findings': []})  # the code checks still run; the mock finds nothing more
+        elif task_type == 'cim_image_review':
+            text = json.dumps({'findings': []})  # a stand-in cannot judge a picture
         elif task_type == 'cim_editor_review':
             text = json.dumps(_mock_review(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'cim_editor_fix':
@@ -237,11 +286,17 @@ class AnthropicProvider:
     """Messages API adapter. Used only when 'anthropic' is enabled, a key is set and an AiModel row is approved."""
     URL = 'https://api.anthropic.com/v1/messages'
 
-    def complete(self, model, system, prompt, task_type):
+    def complete(self, model, system, prompt, task_type, images=None):
         if not settings.ANTHROPIC_API_KEY:
             raise AiBlocked('ANTHROPIC_API_KEY is not configured')
+        _check_images(model, images)
+        content = prompt
+        if images:  # image blocks first, then the question about them
+            content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png',
+                                                    'data': base64.b64encode(image).decode()}} for image in images]
+            content.append({'type': 'text', 'text': prompt})
         body = json.dumps({'model': model.name, 'max_tokens': 4096, 'system': system or 'You are a careful M&A analyst.',
-                           'messages': [{'role': 'user', 'content': prompt}]}).encode()
+                           'messages': [{'role': 'user', 'content': content}]}).encode()
         request = urllib.request.Request(self.URL, data=body, method='POST', headers={
             'x-api-key': settings.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json'})
         with urllib.request.urlopen(request, timeout=120) as response:
@@ -313,12 +368,15 @@ class OpenAICompatibleProvider:
     MAX_WAITS = 3
     MAX_TOKENS = {'interview_tailoring': 1200, 'interview_prefill': 3000, 'cim_revision': 6000, 'cim_revision_scope': 400,
                   'research_website': 2500, 'research_industry': 3000, 'cim_write': 3000, 'interview_edit': 3000,
-                  'cim_editor_review': 2500, 'cim_editor_fix': 3500, 'listing_write': 4000, 'listing_edit': 2500}
+                  'cim_editor_review': 2500, 'cim_editor_fix': 3500, 'listing_write': 4000, 'listing_edit': 2500,
+                  'qa_draft': 3000, 'financial_extract': 2500,
+                  'interview_editor_review': 2000, 'cim_image_review': 2000}
 
-    def complete(self, model, system, prompt, task_type):
+    def complete(self, model, system, prompt, task_type, images=None):
         if not settings.GROQ_API_KEY:
             raise AiBlocked('GROQ_API_KEY is not configured. Add the Groq API key to the server settings.')
-        name = settings.GROQ_MODEL or model.name
+        _check_images(model, images)
+        name = groq_name(model)
         web = task_type in WEB_SEARCH_TASKS
         if web and not name.startswith('openai/gpt-oss'):
             raise AiBlocked(f'Industry research needs web search, which Groq offers only for its GPT-OSS models; '
@@ -329,6 +387,12 @@ class OpenAICompatibleProvider:
             'messages': [{'role': 'system', 'content': system or 'You are a careful M&A analyst. Reply with JSON only.'},
                          {'role': 'user', 'content': prompt}],
         }
+        if images:
+            # Groq's vision examples send one user message; the instructions go first in its text, then the images.
+            text = f'{system}\n\n{prompt}' if system else prompt
+            payload['messages'] = [{'role': 'user', 'content': [{'type': 'text', 'text': text}] + [
+                {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(image).decode()}}
+                for image in images]}]
         if name.startswith('openai/gpt-oss'):
             # Reasoning tokens count against max_tokens and the per-minute limit; "low" keeps the same answers.
             payload['reasoning_effort'] = 'low'
@@ -399,7 +463,7 @@ def integration_status():
             continue
         model = AiModel.objects.filter(provider=provider, is_active=True).order_by('created_at').first()
         if model is not None:
-            name = (settings.GROQ_MODEL or model.name) if provider == 'groq' else model.name
+            name = groq_name(model) if provider == 'groq' else model.name
             return {'configured': True, 'provider': provider, 'model': name}
     return {'configured': False, 'provider': 'mock' if 'mock' in settings.AI_PROVIDERS_ENABLED else '', 'model': ''}
 
@@ -408,10 +472,11 @@ def estimate_cost(model, input_tokens, output_tokens):
     return (model.input_usd_per_mtok * input_tokens + model.output_usd_per_mtok * output_tokens) / Decimal(1_000_000)
 
 
-def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens):
+def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, images=False):
     low, high = TIER_ORDER.index(min_tier), TIER_ORDER.index(max_tier)
     rows = []
-    for model in AiModel.objects.filter(is_active=True, provider__in=settings.AI_PROVIDERS_ENABLED):
+    found = AiModel.objects.filter(is_active=True, provider__in=settings.AI_PROVIDERS_ENABLED)
+    for model in found.filter(supports_images=True) if images else found:
         if model.provider not in PROVIDERS or not low <= TIER_ORDER.index(model.tier) <= high:
             continue  # a row for a provider without an adapter can never be called
         score = model.benchmarks.get(task_type, model.benchmarks.get('*'))
@@ -424,9 +489,9 @@ def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens):
     return rows
 
 
-def ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens):
-    """All compliant models, cheapest tier first (escalation order)."""
-    pool = candidates(task_type, confidential, min_tier, max_tier, prompt_tokens)
+def ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens, images=False):
+    """All compliant models, cheapest tier first (escalation order); with images, only models that can see them."""
+    pool = candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, images)
     ordered = []
     while pool:
         try:
@@ -456,11 +521,88 @@ def deal_spend(deal):
     return total or Decimal('0')
 
 
+def soft_limit(deal):
+    """The deal's own soft limit, else the brand default (Organization.budget_rules['dealSoftUsd'], owner console)."""
+    if deal.ai_soft_limit_usd is not None:
+        return deal.ai_soft_limit_usd
+    value = (deal.organization.budget_rules or {}).get('dealSoftUsd')
+    return Decimal(str(value)) if value not in (None, '') else None
+
+
+# ---- reporting (COST-07/08): computed from the call ledger, so older rows are covered too ----------------------------
+
+WORKFLOWS = (('interview', 'Seller Interview'), ('cim', 'CIM'), ('listing', 'Listing content'), ('qa', 'Buyer Q&A'),
+             ('research', 'Research'), ('financial', 'Financials'))
+AGENT_LABELS = {'production': 'General', 'writer': 'CIM writer', 'editor': 'Principal Editor',
+                'interview': 'Interview writer', 'interview_editor': 'Interview editor', 'listing_writer': 'Listing writer',
+                'qa_writer': 'Buyer Q&A writer', 'research': 'Research', 'financial_reader': 'Financial statement reader'}
+
+
+def workflow_for(task_type):
+    task = task_type or ''
+    return next((label for prefix, label in WORKFLOWS if task == prefix or task.startswith(prefix + '_')), 'Other')
+
+
+def agent_label(agent):
+    key = (agent or 'production').replace('-', '_')
+    return AGENT_LABELS.get(key) or key.replace('_', ' ').capitalize()
+
+
+# ---- budget alerts (OWN-04): once per deal, kind and limit; a new limit re-arms the alert -------------------------------
+
+BUDGET_ACTIONS = {'soft': 'ai.budget_soft_exceeded', 'hard': 'ai.budget_hard_reached'}
+
+
+def budget_alert(deal, kind, limit, spend):
+    """Record the alert (in-app notices follow from the audit event: operations.notifications) and queue one email to
+    the brand's alert addresses. Returns False when this limit was already alerted."""
+    from interviews.invites import step_url
+
+    from .email import queue_email
+    from .models import AuditEvent
+
+    action, cent = BUDGET_ACTIONS[kind], Decimal('0.01')
+    limit, spend = Decimal(limit).quantize(cent), Decimal(spend).quantize(cent)
+    if AuditEvent.objects.filter(deal=deal, action=action, data__limit=str(limit)).exists():
+        return False
+    AuditEvent.objects.create(actor=None, organization=deal.organization, deal=deal, action=action, object_type='deal',
+                              object_id=str(deal.id), data={'limit': str(limit), 'spent': str(spend)})
+    emails = [e for e in (deal.organization.budget_rules or {}).get('alertEmails') or [] if e]
+    if emails:
+        what = 'reached its AI budget' if kind == 'hard' else 'passed its AI soft limit'
+        queue_email(kind='budget_alert', deal=deal, to=emails, subject=f'AI budget: {deal.code} {what}',
+                    template='budget_alert', dedupe_key=f'budget-{kind}-{deal.id}-{limit}',
+                    context={'brand': deal.organization.name, 'kind': kind, 'deal_code': deal.code,
+                             'company_name': deal.company_name, 'limit': limit, 'spent': spend,
+                             'hard': hard_limit(deal), 'link': step_url(deal, 1)})
+    return True
+
+
+def _alert_safely(deal, kind, limit, spend):
+    """An alert must never stop the AI work it reports on."""
+    try:
+        budget_alert(deal, kind, limit, spend)
+    except Exception:  # noqa: BLE001
+        logger.exception('AI budget alert failed for deal %s', deal.id)
+
+
+def _check_soft_limit(deal):
+    limit = soft_limit(deal)
+    if limit is not None:
+        spend = deal_spend(deal)
+        if spend >= limit:
+            _alert_safely(deal, 'soft', limit, spend)
+
+
 def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='production', confidential=True,
-                min_score=0.0, min_tier='local', max_tier='premium', validate=None, use_cache=True, is_development=False):
-    """Return the text of the first acceptable result. validate(text) -> error string or None."""
-    prompt_tokens = max(1, (len(prompt) + len(system)) // 4)
-    models = ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens)
+                min_score=0.0, min_tier='local', max_tier='premium', validate=None, use_cache=True, is_development=False,
+                images=None):
+    """Return the text of the first acceptable result. validate(text) -> error string or None. images: PNG bytes
+    the model looks at with the prompt; only models that support images are used (vision_available)."""
+    images = list(images or [])
+    prompt_tokens = max(1, (len(prompt) + len(system)) // 4) + IMAGE_TOKENS * len(images)
+    models = ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens, images=bool(images))
+    seen = ''.join(hashlib.sha256(image).hexdigest() for image in images)  # a different picture is a different request
     organization = deal.organization if deal else None
     errors = []
     plan = models[:settings.AI_MAX_ATTEMPTS]
@@ -472,7 +614,8 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
             f' after: {errors[-1]}' if errors else '')
         sent = prompt if refused is None else (f'{prompt}\n\nYour previous reply could not be used: {refused}. '
                                                'Reply again in the same format and fix this.')
-        fingerprint = hashlib.sha256('\x1f'.join([task_type, str(model.id), system, prompt]).encode()).hexdigest()
+        fingerprint = hashlib.sha256('\x1f'.join([task_type, str(model.id), system, prompt] + ([seen] if seen else []))
+                                     .encode()).hexdigest()
         cached = AiCacheEntry.objects.filter(fingerprint=fingerprint).first() if use_cache else None
         if cached and not (validate and validate(cached.output)):
             AiCacheEntry.objects.filter(id=cached.id).update(hits=cached.hits + 1)
@@ -485,6 +628,7 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
         if limit is not None:
             projected = deal_spend(deal) + estimate_cost(model, prompt_tokens, prompt_tokens)
             if projected > limit:
+                _alert_safely(deal, 'hard', limit, deal_spend(deal))
                 raise AiBlocked(f'Deal AI budget of ${limit} would be exceeded; an authorised override is required')
 
         provider = PROVIDERS[model.provider]()
@@ -492,7 +636,9 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
         _alive(job)
         running_for = _JOB.set(job)
         try:
-            text, input_tokens, output_tokens = provider.complete(model, system, sent, task_type)
+            # Images are passed only when there are some, so a provider stand-in without the argument keeps working.
+            text, input_tokens, output_tokens = provider.complete(model, system, sent, task_type,
+                                                                  **({'images': images} if images else {}))
             problem = validate(text) if validate else None
             refused = str(problem)[:500] if problem else refused
         except AiBlocked:
@@ -506,6 +652,8 @@ def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='pro
                               task_type=task_type, is_development=is_development, input_tokens=input_tokens,
                               output_tokens=output_tokens, cost_usd=estimate_cost(model, input_tokens, output_tokens),
                               succeeded=problem is None, routing_reason=reason + (f' | rejected: {problem}' if problem else ''))
+        if deal is not None and not is_development:
+            _check_soft_limit(deal)
         if problem is None:
             if use_cache:
                 AiCacheEntry.objects.update_or_create(fingerprint=fingerprint, defaults={

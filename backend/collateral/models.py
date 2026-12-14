@@ -5,6 +5,7 @@ from django.db.models.functions import Length
 from django.db.models.lookups import LessThanOrEqual
 
 from dealhack.base import BaseModel, in_choices
+from operations.models import ChangeProposalScope
 
 USER = settings.AUTH_USER_MODEL
 FILE = 'deals.StoredFile'
@@ -173,12 +174,22 @@ class ReviewItem(BaseModel):
     deal = models.ForeignKey('deals.Deal', on_delete=models.PROTECT, related_name='review_items')
     cim = models.ForeignKey(CimVersion, on_delete=models.PROTECT, null=True, blank=True, related_name='review_items')
     listing = models.ForeignKey(ListingVersion, on_delete=models.PROTECT, null=True, blank=True, related_name='review_items')
+    # INT-05: the Editor Agent's findings on a Seller Interview, each on one of its questions (interviews.editorial).
+    # A question that is removed or replaced (Regenerate, version restore) leaves its finding without a question; such
+    # a finding is no longer shown.
+    interview = models.ForeignKey('interviews.Interview', on_delete=models.PROTECT, null=True, blank=True,
+                                  related_name='review_items')
+    question = models.ForeignKey('interviews.Question', on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='review_items')
     page_number = models.IntegerField(null=True, blank=True)
     kind = models.CharField(max_length=20, choices=Kind.choices)
     check_type = models.CharField(max_length=20, choices=CheckType.choices, null=True, blank=True)
     severity = models.CharField(max_length=20, choices=Severity.choices, null=True, blank=True)
     message = models.TextField()
     category = models.CharField(max_length=60, null=True, blank=True)
+    # OWN-03: who a correction applies to (company, industry, brand or platform); suggested by cim.classify_scope,
+    # changeable by the broker. Owner learning groups repeated corrections by it. Empty on older requests.
+    scope = models.CharField(max_length=20, choices=ChangeProposalScope.choices, null=True, blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.OPEN)
     created_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     waived_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
@@ -197,10 +208,20 @@ class ReviewItem(BaseModel):
                 condition=~Q(kind='finding') | (Q(check_type__isnull=False) & Q(severity__isnull=False)),
                 name='finding_has_check_and_severity',
             ),
+            models.CheckConstraint(  # a review item is about one document at most: a CIM, a listing or an interview
+                condition=(Q(cim__isnull=True) | (Q(listing__isnull=True) & Q(interview__isnull=True)))
+                & (Q(listing__isnull=True) | Q(interview__isnull=True)),
+                name='review_item_one_document',
+            ),
+            models.CheckConstraint(
+                condition=Q(question__isnull=True) | Q(interview__isnull=False),
+                name='review_item_question_has_interview',
+            ),
             in_choices('kind', ReviewItemKind, 'review_item_kind_valid'),
             in_choices('check_type', ReviewItemCheckType, 'review_item_check_type_valid', nullable=True),
             in_choices('severity', ReviewItemSeverity, 'review_item_severity_valid', nullable=True),
             in_choices('status', ReviewItemStatus, 'review_item_status_valid'),
+            in_choices('scope', ChangeProposalScope, 'review_item_scope_valid', nullable=True),
         ]
 
     def __str__(self):

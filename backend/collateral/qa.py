@@ -1,9 +1,10 @@
 """Buyer Q&A pack (prototype renderQna): questions buyers ask and the broker's fact-checked answers.
 
-Drafting answers with AI is not connected; the broker writes them. Each answer is "Needs fact check" until the broker
-marks it verified. Approval needs every answer verified and the anonymity scan clean (company, website, owner and the
-deal's anonymity terms), then freezes the version and produces a Word document. Editing after approval starts a new
-version.
+The broker writes the answers, or asks the AI to draft the empty ones from the approved CIM (collateral.qa_writer). Each
+answer is "Needs fact check" until the broker marks it verified. An AI-drafted answer carries `source` (shown as an "AI
+draft" label) until its text changes; only the drafter sets it, never the page. Approval needs every answer verified
+and the anonymity scan clean (company, website, owner and the deal's anonymity terms), then freezes the version and
+produces a Word document. Editing after approval starts a new version.
 """
 import io
 
@@ -72,14 +73,41 @@ def issues(deal, items):
 
 @transaction.atomic
 def save(deal, data):
+    """An item keeps its "AI draft" label (set by fill_answers) only while its question and answer are exactly as last
+    saved with it; the label cannot be set from the page."""
     items = clean_items(data)
     pack = deal.buyer_qa_packs.select_for_update().order_by('-number').first()
+    labelled = {(i['question'], i['answer']): i['source'] for i in (pack.items if pack else []) if i.get('source')}
+    for item in items:
+        source = labelled.get((item['question'], item['answer']))
+        if source and item['answer']:
+            item['source'] = source
     if pack is None or pack.approved_at:
         pack = BuyerQaPack.objects.create(deal=deal, number=(pack.number + 1) if pack else 1, items=items)
     else:
         pack.items = items
         pack.save(update_fields=['items', 'updated_at'])
     return pack
+
+
+@transaction.atomic
+def fill_answers(deal, answers, source):
+    """Put AI answers [(question, answer)] into the latest draft pack, each only into a question that is still there
+    with no answer: what the broker saved while the AI was working is never overwritten, and a question deleted
+    meanwhile is not brought back. Returns (pack, number of answers filled)."""
+    pack = deal.buyer_qa_packs.select_for_update().order_by('-number').first()
+    if pack is None or pack.approved_at:
+        return pack, 0
+    items, filled = [dict(item) for item in pack.items], 0
+    for question, answer in answers:
+        item = next((i for i in items if i['question'] == question and not i['answer']), None)
+        if item is not None and answer:
+            item.update(answer=answer, status='needs_check', source=source)
+            filled += 1
+    if filled:
+        pack.items = items
+        pack.save(update_fields=['items', 'updated_at'])
+    return pack, filled
 
 
 def build_docx(deal, pack):

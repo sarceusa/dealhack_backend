@@ -289,3 +289,22 @@ class AiCheckCommandTest(TestCase):
         text = out.getvalue()
         self.assertIn('openai/gpt-oss-120b (available)', text)
         self.assertIn('OK', text)
+
+    def test_a_vision_row_is_listed_and_the_text_model_is_still_the_one_tested(self):
+        AiModel.objects.filter(provider='groq').update(created_at=timezone.now() - timedelta(days=1))
+        AiModel.objects.create(provider='groq', name='qwen/qwen3.8-27b', tier='free', allows_confidential=True,
+                               supports_images=True, benchmarks={'*': 0.8})
+        sent = []
+
+        def fake_urlopen(request, timeout):
+            if request.full_url.endswith('/models'):
+                return FakeResponse({'data': [{'id': 'openai/gpt-oss-120b'}]})
+            sent.append(json.loads(request.data)['model'])
+            return completion('{"ok": true}')
+
+        out = io.StringIO()
+        with mock.patch('operations.ai.urllib.request.urlopen', fake_urlopen), override_settings(GROQ_MODEL=''):
+            call_command('ai_check', stdout=out)
+        text = out.getvalue()
+        self.assertEqual(sent, ['openai/gpt-oss-120b'])
+        self.assertIn('Vision model: qwen/qwen3.8-27b (NOT available)', text)

@@ -54,6 +54,18 @@ def serialize_user(user):
     }
 
 
+def stock_credit(stored):
+    """The in-app credit for a free stock photo (Unsplash's guidelines); None for other files. Not printed in the CIM."""
+    from collateral import stock
+
+    provenance = stored.provenance or {}
+    if stored.category != 'image' or provenance.get('provider') != 'unsplash':
+        return None
+    return {'photographer': provenance.get('photographer') or '', 'profileUrl': provenance.get('profileUrl') or '',
+            'photoUrl': provenance.get('photoUrl') or '', 'thumbUrl': provenance.get('thumbUrl') or '',
+            'unsplashUrl': stock.utm(stock.UNSPLASH_HOME)}
+
+
 def serialize_file(stored):
     return {
         '_id': str(stored.id),
@@ -62,7 +74,8 @@ def serialize_file(stored):
         'mimeType': stored.mime_type,
         'size': stored.size_bytes,
         'createdAt': iso(stored.created_at),
-        **({'cimUse': stored.cim_use or '', 'source': stored.source_platform or '', 'license': stored.license_name or ''}
+        **({'cimUse': stored.cim_use or '', 'source': stored.source_platform or '', 'license': stored.license_name or '',
+            'credit': stock_credit(stored)}
            if stored.category == 'image' else {}),
         'uploadedBy': ('Seller' if stored.uploaded_by_seller else
                        (stored.uploaded_by.full_name or stored.uploaded_by.email) if stored.uploaded_by_id else 'System'),
@@ -115,6 +128,7 @@ def serialize_suggestion(suggestion):
 
 def serialize_interview(interview):
     from interviews.docx_io import workbook_payload
+    from interviews.editorial import editor_state as editorial_state
     from interviews.invites import invite_state
     from interviews.prefill import editor_state
     from interviews.services import progress
@@ -126,6 +140,7 @@ def serialize_interview(interview):
         'version': interview.version,
         'workbook': workbook_payload(interview),  # the editor's pages look like the Word file
         'ai': editor_state(interview),
+        'editorial': editorial_state(interview),  # INT-05: the Editor Agent's findings (broker only)
         'questions': [serialize_question(q) for q in interview.questions.all()],
         'suggestions': [serialize_suggestion(s) for s in interview.suggestions.all()],
         'progress': {'complete': complete, 'total': total},
@@ -149,7 +164,7 @@ def serialize_cim_page(page):
 
 def serialize_cim(deal, cim):
     from collateral import images as cim_images
-    from collateral.cim import CATEGORY_NAMES, render_state
+    from collateral.cim import CATEGORY_NAMES, SCOPES, render_state
     from collateral.editor import CATEGORY as EDITOR, editor_state, split_message
     from collateral.models import ReviewItem
     from collateral.writer import writer_state
@@ -176,6 +191,7 @@ def serialize_cim(deal, cim):
         # False when images were placed, changed or removed since this version was built ("Apply images").
         'imagesCurrent': ([list(i) for i in cim_images.signature(deal)] == [list(i) for i in (cim.images or [])]) if cim else True,
         'categories': CATEGORY_NAMES,
+        'scopes': [{'value': value, 'label': label} for value, label in SCOPES],
         'versions': [{'version': v.number, 'status': v.status, 'createdAt': iso(v.created_at),
                       'pptxFileId': str(v.pptx_file_id) if v.pptx_file_id else None,
                       'pdfFileId': str(v.pdf_file_id) if v.pdf_file_id else None,
@@ -184,7 +200,7 @@ def serialize_cim(deal, cim):
                       'notes': f'{v.status}' + (f' · approved {v.approved_at:%Y-%m-%d}' if v.approved_at else '')}
                      for v in versions],
         'revisionRequests': [{'_id': str(r.id), 'instruction': r.message, 'status': r.status, 'page': r.page_number,
-                              'category': r.category or ''}
+                              'category': r.category or '', 'scope': r.scope or ''}
                              for r in ReviewItem.objects.filter(deal=deal, kind='revision').order_by('-created_at')[:30]],
         'findings': [finding(f) for f in (ReviewItem.objects.filter(cim=cim, kind='finding').select_related('waived_by')
                                           .order_by('created_at') if cim else [])],

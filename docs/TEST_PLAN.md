@@ -17,13 +17,13 @@
 - Complete encrypted off-Droplet backup and **actual** restore drill, record RTO/RPO.
 - Deploy staging and run the browser end-to-end test there, with the Google Sheets step once connected.
 
-## Automated suite status (2026-12-11)
+## Automated suite status (2026-12-13)
 
-- **Backend:** `cd backend; ..\.venv\Scripts\python manage.py test`. 570 tests on PostgreSQL 17, all passing, including a
+- **Backend:** `cd backend; ..\.venv\Scripts\python manage.py test`. 673 tests on PostgreSQL 17, all passing, including a
   real LibreOffice render.
-- **Frontend:** `cd legacy_react_client; npm run test`. 96 node tests of the page logic in `src/lib/*.test.js`, all
+- **Frontend:** `cd legacy_react_client; npm run test`. 108 node tests of the page logic in `src/lib/*.test.js`, all
   passing. `npm run build` must also pass.
-- **Browser end-to-end:** `.venv\Scripts\python e2e\run.py` (below). Last run 2026-12-11 on this PC: all 62 checks
+- **Browser end-to-end:** `.venv\Scripts\python e2e\run.py` (below). Last run 2026-12-13 on this PC: all 62 checks
   passing (browser and saved emails).
 
 | Module | Covers |
@@ -32,11 +32,18 @@
 | `api/tests_interview*.py`, `interviews/tests_*.py`, `api/tests_seller*.py` | Interview generation, prefill, AI suggestions, the editor, images, tables, charts, AI edit box, Word round trip, seller links and the seller's additions, stale saves. |
 | `api/tests_status.py` | The deal statuses named in the client's email and the truthful "✓ SENT" (accepted, failed, outbox). |
 | `api/tests_financials.py`, `api/tests_workbook.py` | Reconciliation, readiness, spreadsheet extraction. |
-| `api/tests_cim*.py` | Readiness gate, outline, financial pages, AI writer, Principal Editor, revisions, render, approval lock. |
+| `api/tests_cim*.py` | Readiness gate, outline, financial pages, AI writer, Principal Editor (text and page images), revisions, render, approval lock. |
 | `api/tests_listings.py`, `api/tests_listing_writer.py` | Listing checks, AI listing draft and edit box, approval, relaunch, reminders. |
 | `api/tests_admin_package.py`, `api/tests_calendar_auto.py` | Admin email recipients and contents, DOCX attachment, blast line, channels, tier refresh; approval reserving the slot, a taken slot moving, "(Updated)" re-sends. |
 | `api/tests_phase2.py`, `api/tests_phase3.py`, `api/tests_phase4.py`, `api/tests_prototype.py`, `api/tests_scheduler.py` | Launch states, bundle, Q&A, consoles, notifications, scheduler and job recovery. |
 | `operations/tests_ai.py`, `operations/tests_groq.py` | Routing order, confidential filter, cache, escalation, budget block, cost ledger, Groq adapter. |
+| `api/tests_qa_writer.py` | Buyer Q&A AI drafts: only empty answers, "needs check", rejected figures and leaks, no approved CIM. |
+| `api/tests_learning_scope.py` | Correction scope (company, industry, brand, platform) and learning candidates by scope. |
+| `api/tests_costs.py`, `operations/tests_budget.py` | AI cost by agent and workflow, development calls apart, budget alerts once per limit. |
+| `api/tests_financials_pdf.py` | Financial PDFs: table and line layouts, page note, negatives, scans, AI fallback checked against the page. |
+| `api/tests_interview_editorial.py` | Interview editorial review: each code check, AI findings, Fixed/Dismiss, sending not blocked. |
+| `api/tests_stock_images.py`, `src/lib/stock.test.js` | Free stock photos (Unsplash, faked): search and credits, queries naming the business refused, Unsplash+ and other hosts refused, limits and errors as 503s, add with private provenance, one file and one download trigger per photo, slot size. |
+| `api/tests_security.py` | Every API view checks access or is listed public; removed `/accounts/` pages; health check outside the HTTPS redirect. |
 | `dealhack/tests/*.py`, `deals/tests_*.py` | Schema rules, reference parsers on synthetic documents, website reading, automatic research. |
 
 ## Browser end-to-end test

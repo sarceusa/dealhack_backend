@@ -242,6 +242,48 @@ def interview_ai_edit(request, deal_id):
 
 
 @api_view('POST')
+def interview_review(request, deal_id):
+    """INT-05 'Run editorial review': the Editor Agent reviews the interview as it is now (interviews.editorial).
+    Its findings are advisory; they never stop approval or sending."""
+    from interviews import editorial, prefill
+
+    deal = get_deal(request, deal_id)
+    interview = current_interview(deal)
+    if interview.status not in prefill.OPEN_STATUSES:
+        raise ApiError('The editorial review runs before the interview is approved and sent.', status=409)
+    if prefill.busy(interview):
+        raise ApiError('AI suggestions are still being added to this interview. Run the review when they finish.',
+                       status=409)
+    if editorial.running(interview):
+        raise ApiError('The editorial review is already running.', status=409)
+    job = editorial.schedule(interview, rerun=True)
+    audit(request, 'interview.review_requested', deal, {'version': interview.version})
+    job.refresh_from_db()
+    done = job.status == job.Status.SUCCEEDED
+    return deal_response(deal, notice=(job.checkpoint or {}).get('message') if done else 'Reviewing the interview…')
+
+
+@api_view('PATCH')
+def interview_finding(request, deal_id, item_id):
+    """The broker's decision on an editorial finding: {"status": "fixed" | "dismissed" | "open"}."""
+    from collateral.models import ReviewItem
+    from interviews import editorial
+
+    deal = get_deal(request, deal_id)
+    item = ReviewItem.objects.filter(id=item_id, deal=deal, interview__isnull=False,
+                                     kind=ReviewItem.Kind.FINDING).first()
+    if item is None:
+        raise ApiError('Finding not found', status=404)
+    status = read_json(request).get('status')
+    try:
+        editorial.decide(item, status, request.user)
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    audit(request, 'interview.finding_' + {'open': 'reopened'}.get(status, status), deal, {'finding': str(item.id)})
+    return deal_response(deal)
+
+
+@api_view('POST')
 def interview_approve(request, deal_id):
     deal = get_deal(request, deal_id)
     interview = current_interview(deal)

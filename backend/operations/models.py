@@ -58,6 +58,9 @@ class AiModel(BaseModel):
     allows_confidential = models.BooleanField(default=False)
     policy_url = models.CharField(max_length=1000, null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    # OM-07 / IMG-02: the model accepts images (the Principal Editor's look at the rendered CIM pages). Only such rows
+    # are sent images; GROQ_MODEL never renames them.
+    supports_images = models.BooleanField(default=False)
     # Prices per million tokens (verify live pricing before activating a model) and measured task scores 0..1.
     input_usd_per_mtok = models.DecimalField(max_digits=10, decimal_places=4, default=0)
     output_usd_per_mtok = models.DecimalField(max_digits=10, decimal_places=4, default=0)

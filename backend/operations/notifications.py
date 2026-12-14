@@ -1,6 +1,7 @@
 """In-app notifications (prototype renderNotifications), created from audit events.
 
-Each rule says who is told about an event: the deal's broker, the brand's administrators, or both. The person who
+Each rule says who is told about an event: the deal's broker, the brand's administrators, the platform owners, or a
+mix. The person who
 caused the event is not notified of their own action. Users whose preference is "none" get no in-app notices.
 """
 from django.db.models.signals import post_save
@@ -8,7 +9,7 @@ from django.dispatch import receiver
 
 from .models import AuditEvent, Notification
 
-BROKER, ADMINS = 'broker', 'admins'
+BROKER, ADMINS, OWNERS = 'broker', 'admins', 'owners'
 # action -> (title, tone, audience, step)
 RULES = {
     'seller.opened': ('The seller opened the interview', 'info', (BROKER,), 2),
@@ -22,6 +23,8 @@ RULES = {
     'listing.tier_override': ('The BBS tier was set by an administrator', 'amber', (BROKER,), 5),
     'deal.relaunched': ('A relaunch was started', 'amber', (BROKER, ADMINS), 6),
     'qa.approved': ('Buyer Q&A pack approved', 'good', (ADMINS,), None),
+    'ai.budget_soft_exceeded': ("AI spend passed the deal's soft limit", 'amber', (BROKER, ADMINS, OWNERS), None),
+    'ai.budget_hard_reached': ('AI work stopped: the deal reached its AI budget', 'amber', (BROKER, ADMINS, OWNERS), None),
 }
 
 
@@ -36,12 +39,20 @@ def recipients(event, audience):
         for m in Membership.objects.filter(organization_id=event.organization_id, role=Membership.Role.ADMIN,
                                            is_active=True).select_related('user'):
             people[m.user_id] = m.user
+    if OWNERS in audience:
+        from accounts.models import User
+        from django.db.models import Q
+
+        for u in User.objects.filter(Q(is_owner=True) | Q(is_superuser=True), is_active=True):
+            people[u.id] = u
     return [u for uid, u in people.items() if uid != event.actor_id and u.is_active and u.notify_pref != 'none']
 
 
 def detail_for(event):
     deal = event.deal
     name = f'{deal.code} {deal.company_name}' if deal else ''
+    if event.action.startswith('ai.budget_'):
+        return f"{name} · ${event.data.get('spent')} spent, limit ${event.data.get('limit')}"
     who = 'the seller' if event.actor_id is None else (event.actor.full_name or event.actor.email)
     return f'{name} · by {who}'
 

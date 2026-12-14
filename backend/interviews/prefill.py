@@ -417,4 +417,18 @@ def draft_suggestions(job):
             log.exception('Could not record the AI suggestions version for interview %s', interview.id)
         raise
     new_version(interview, result)
+    review_after(interview)
     return {**job.checkpoint, **result, 'step': 'done', 'message': ' '.join(notes + [summary(result)])}
+
+
+def review_after(interview):
+    """INT-05: the Editor Agent reviews the interview this run produced (interviews.editorial). A problem in starting it
+    never fails the suggestions run."""
+    from . import editorial
+
+    try:
+        interview.refresh_from_db(fields=['version', 'status'])
+        if interview.status in OPEN_STATUSES:
+            editorial.schedule(interview)
+    except Exception:
+        log.exception('Could not start the editorial review of interview %s', interview.id)

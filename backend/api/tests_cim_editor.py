@@ -3,17 +3,20 @@ edge or running past its box, substitute fonts, empty pages, placeholder or inte
 the financial pages) and the text (figures the company's information does not support), then an AI review of the
 prose pages raises Major findings with a suggested fix. Up to two automatic correction rounds follow; a correction
 is applied only to the latest version. The version stays in QA, and cannot be approved, until the review finishes."""
+import base64
 import json
 from unittest import mock
 
 import pymupdf
+from django.test import TestCase, override_settings
 
 from collateral import editor
 from collateral.models import CimVersion, ReviewItem
 from dealhack.tasks import SLOW_KINDS, JobBlocked
 from deals.models import Deal
-from operations.ai import AiBlocked, MockProvider
-from operations.models import AiCall, Job
+from operations.ai import AiBlocked, AnthropicProvider, MockProvider, OpenAICompatibleProvider, ai_complete, vision_available
+from operations.models import AiCall, AiModel, Job
+from operations.tests_groq import FakeResponse, completion
 
 from .tests_cim import PAGES, CimTestBase, fake_renders
 
@@ -331,3 +334,169 @@ class PrincipalEditorFlowTest(CimTestBase):
                            {'reason': 'I read every page myself before approval.'})
         self.assertEqual(waived.status_code, 200, waived.content)
         self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+
+
+# ---- OM-07 "B6" / IMG-02: the AI looks at the rendered page images ---------------------------------------------------
+
+PNG = b'\x89PNG\r\n\x1a\n'
+
+
+def vision_model(**changes):
+    """An approved model row that can see images (the seeded mock model cannot)."""
+    return AiModel.objects.create(**{'provider': 'mock', 'name': 'mock-vision', 'tier': 'local', 'allows_confidential': True,
+                                     'is_active': True, 'supports_images': True, 'benchmarks': {'*': 1.0}, **changes})
+
+
+def seeing(reply):
+    """(calls, patch): MockProvider answering the image review with `reply`; calls records (model name, task, images)
+    of every AI call made while the patch is on."""
+    calls, original = [], MockProvider.complete
+
+    def complete(provider, model, system, prompt, task_type, images=None):
+        calls.append((model.name, task_type, list(images or [])))
+        if task_type == editor.IMAGE_KIND:
+            return json.dumps(reply), 10, 10
+        return original(provider, model, system, prompt, task_type)
+    return calls, mock.patch.object(MockProvider, 'complete', complete)
+
+
+class ImageReviewTest(CimTestBase):
+    def test_without_a_vision_model_the_image_review_is_skipped_and_approval_is_not_blocked(self):
+        self.make_ready()
+        cim = self.save_pages().json()['deal']['cim']
+        self.assertEqual(cim['findings'], [])
+        self.assertEqual(cim['editor']['images']['state'], 'skipped')
+        self.assertIn('no approved vision model', cim['editor']['images']['note'])
+        self.assertFalse(AiCall.objects.filter(task_type=editor.IMAGE_KIND).exists())
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+
+    def test_the_page_images_go_only_to_a_vision_model_a_few_at_a_time(self):
+        vision_model()
+        self.make_ready()
+        calls, patch = seeing({'findings': []})
+        pages = [{'title': f'Topic {n}', 'body': 'Recurring revenue and loyal customers.'} for n in range(1, 5)]
+        with patch:
+            cim = self.save_pages(pages).json()['deal']['cim']
+        looked = [(name, images) for name, task, images in calls if task == editor.IMAGE_KIND]
+        rendered = [p for p in CimVersion.objects.order_by('-number').first().pages if p.get('render_file_id')]
+        self.assertEqual({name for name, _images in looked}, {'mock-vision'})
+        self.assertEqual([len(images) for _name, images in looked], [3, len(rendered) - 3])
+        self.assertTrue(all(image.startswith(PNG) for _name, images in looked for image in images))
+        self.assertFalse([task for _name, task, images in calls if images and task != editor.IMAGE_KIND])
+        self.assertEqual(cim['editor']['images'], {'state': 'done', 'note': ''})
+
+    def test_image_findings_are_visual_findings_that_follow_the_waive_flow(self):
+        vision_model()
+        self.make_ready()
+        reply = {'findings': [{'page': 1, 'severity': 'major', 'problem': 'The chart overlaps the footer.',
+                               'fix': 'Shrink the chart so the footer shows.'}]}
+        _calls, patch = seeing(reply)
+        with patch:
+            cim = self.save_pages().json()['deal']['cim']
+        [found] = [f for f in cim['findings'] if f['check'] == 'visual']
+        self.assertEqual((found['severity'], found['page'], found['source'], found['status']), ('major', 1, 'editor', 'open'))
+        self.assertIn('overlaps the footer', found['message'])
+        self.assertIn('Shrink the chart', found['fix'])
+        self.assertEqual(CimVersion.objects.count(), 1)  # an image finding is never "corrected" by rewriting the text
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 409)
+        waived = self.send('post', f"{self.url}/cim/findings/{found['_id']}/waive",
+                           {'reason': 'The chart was checked in PowerPoint.'})
+        self.assertEqual(waived.status_code, 200, waived.content)
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+
+    def test_pages_whose_image_replies_cannot_be_used_are_named(self):
+        vision_model()
+        self.make_ready()
+        reply = {'findings': [{'page': 1, 'severity': 'minor', 'problem': 'The logo is blurred.', 'fix': 'Use a sharper logo.'}]}
+        _calls, patch = seeing(reply)  # the second batch (page 4) gets a reply about page 1: it cannot be used
+        pages = [{'title': f'Topic {n}', 'body': 'Recurring revenue and loyal customers.'} for n in range(1, 5)]
+        with patch:
+            cim = self.save_pages(pages).json()['deal']['cim']
+        self.assertEqual([(f['page'], f['severity']) for f in cim['findings'] if f['check'] == 'visual'], [(1, 'minor')])
+        images = cim['editor']['images']
+        self.assertEqual(images['state'], 'partial')
+        self.assertIn('page 4 not looked at', images['note'])
+
+    def test_when_the_ai_cannot_look_at_the_images_the_editor_says_so_without_blocking(self):
+        vision_model()
+        self.make_ready()
+        original = editor.ai_complete
+
+        def no_images(task_type, prompt, **kwargs):
+            if task_type == editor.IMAGE_KIND:
+                raise AiBlocked('The rate limit was reached.')
+            return original(task_type, prompt, **kwargs)
+
+        with mock.patch('collateral.editor.ai_complete', side_effect=no_images):
+            cim = self.save_pages().json()['deal']['cim']
+        self.assertEqual(cim['findings'], [])
+        self.assertEqual(cim['editor']['images']['state'], 'skipped')
+        self.assertIn('rate limit', cim['editor']['images']['note'])
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+
+
+class VisionRoutingTest(TestCase):
+    def test_images_go_only_to_vision_models_and_the_cache_key_includes_them(self):
+        self.assertFalse(vision_available())
+        with self.assertRaisesMessage(AiBlocked, 'No approved model'):
+            ai_complete(editor.IMAGE_KIND, 'look', images=[PNG])
+        vision_model()
+        self.assertTrue(vision_available())
+        calls, patch = seeing({'findings': []})
+        with patch:
+            for image in (PNG + b'a', PNG + b'a', PNG + b'b'):
+                ai_complete(editor.IMAGE_KIND, 'look', images=[image])
+        self.assertEqual([(name, images) for name, _task, images in calls],
+                         [('mock-vision', [PNG + b'a']), ('mock-vision', [PNG + b'b'])])  # the second was a cache hit
+        self.assertEqual(AiCall.objects.filter(routing_reason__endswith='(cache hit)').count(), 1)
+
+
+@override_settings(GROQ_API_KEY='test-key', GROQ_API_BASE='https://api.groq.test/openai/v1', ANTHROPIC_API_KEY='test-key')
+class VisionRequestTest(TestCase):
+    VISION = AiModel(provider='groq', name='qwen/qwen3.8-27b', tier='free', supports_images=True)
+    TEXT = AiModel(provider='groq', name='openai/gpt-oss-120b', tier='free')
+
+    def sent(self, reply):
+        seen = []
+
+        def fake_urlopen(request, timeout):
+            seen.append(json.loads(request.data))
+            return reply
+        return seen, mock.patch('operations.ai.urllib.request.urlopen', fake_urlopen)
+
+    def test_groq_sends_the_images_as_data_urls_to_the_vision_rows_own_model(self):
+        seen, patch = self.sent(completion('{"findings": []}'))
+        with patch, override_settings(GROQ_MODEL='llama-3.3-70b-versatile'):
+            OpenAICompatibleProvider().complete(self.VISION, 'You are the editor.', 'Pages: 1', editor.IMAGE_KIND, images=[PNG])
+            OpenAICompatibleProvider().complete(self.TEXT, 'be brief', 'hello', 'interview_prefill')
+        looked, text = seen
+        self.assertEqual((looked['model'], text['model']), ('qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'))
+        [message] = looked['messages']  # the instructions travel in the user message, next to the images
+        self.assertEqual(message['role'], 'user')
+        words, picture = message['content']
+        self.assertEqual(words['type'], 'text')
+        self.assertIn('You are the editor.', words['text'])
+        self.assertIn('Pages: 1', words['text'])
+        self.assertEqual(picture, {'type': 'image_url',
+                                   'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(PNG).decode()}})
+        self.assertEqual(looked['response_format'], {'type': 'json_object'})
+
+    def test_a_text_model_is_never_sent_images(self):
+        seen, patch = self.sent(completion('{}'))
+        with patch, self.assertRaisesMessage(AiBlocked, 'cannot see images'):
+            OpenAICompatibleProvider().complete(self.TEXT, 'be brief', 'hello', editor.IMAGE_KIND, images=[PNG])
+        self.assertEqual(seen, [])
+
+    def test_anthropic_sends_image_blocks_before_the_text(self):
+        model = AiModel(provider='anthropic', name='claude-vision', tier='premium', supports_images=True)
+        seen, patch = self.sent(FakeResponse({'content': [{'type': 'text', 'text': '{"findings": []}'}],
+                                              'usage': {'input_tokens': 5, 'output_tokens': 3}}))
+        with patch:
+            text, _in, _out = AnthropicProvider().complete(model, 'You are the editor.', 'Pages: 1', editor.IMAGE_KIND,
+                                                           images=[PNG])
+        self.assertEqual(text, '{"findings": []}')
+        [message] = seen[0]['messages']
+        self.assertEqual(message['content'], [
+            {'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': base64.b64encode(PNG).decode()}},
+            {'type': 'text', 'text': 'Pages: 1'}])
+        self.assertEqual(seen[0]['system'], 'You are the editor.')

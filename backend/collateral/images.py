@@ -1,8 +1,8 @@
 """Images in the CIM (IMG-01 / IMG-02).
 
 Supplied and authorized company imagery is placed on the cover or a content page. Every placed image carries a
-provenance record (source and licence note) kept privately on the file; it is never printed in the CIM. Free-stock
-search needs an image provider and is not connected yet.
+provenance record (source and licence note) kept privately on the file; it is never printed in the CIM. Free stock
+photos come from Unsplash (collateral.stock, D52); only that flow sets the source 'unsplash'.
 """
 import io
 
@@ -15,7 +15,8 @@ from deals.storage import file_path
 PICTURE_FORMATS = {'.jpg': ('JPEG', 'image/jpeg'), '.jpeg': ('JPEG', 'image/jpeg'), '.png': ('PNG', 'image/png')}
 MAX_SIDE = 4000
 
-SOURCES = {'company_supplied': 'Company supplied', 'licensed': 'Licensed (free or paid)', 'other': 'Other, authorized'}
+SOURCES = {'company_supplied': 'Company supplied', 'licensed': 'Licensed (free or paid)', 'other': 'Other, authorized',
+           'unsplash': 'Free stock (Unsplash)'}
 # Minimum pixels so the picture stays sharp at slide size (cover is a 7.1 x 7.5 in panel, a page picture 4.4 x 5.2 in).
 MIN_SIZE = {'cover': (1000, 900), 'page': (700, 800)}
 # Width / height of the slot each picture is cropped to.
@@ -122,6 +123,10 @@ def set_placement(deal, stored, use, source, note, pages):
     use = parse_use(use, pages)
     source = str(source or '').strip()
     note = ' '.join(str(note or '').split())[:120]
+    if source == 'unsplash' and stored.source_platform != 'unsplash':
+        raise ImageError('Only photos added from the free stock search come from Unsplash')
+    if stored.source_platform == 'unsplash' and source and source != 'unsplash':
+        raise ImageError('This photo came from Unsplash; its source stays "Free stock (Unsplash)"')
     if use:
         if source not in SOURCES:
             raise ImageError('Say where the image comes from (company supplied, licensed or other authorized source)')

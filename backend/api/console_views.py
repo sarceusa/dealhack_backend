@@ -393,9 +393,19 @@ def clean_brand_changes(data):
         if not isinstance(channels, list) or any(c not in CHANNELS for c in channels):
             raise ApiError('Channels must be chosen from: ' + ', '.join(CHANNELS))
         changes['channels'] = [c for c in CHANNELS if c in channels]
-    for key in ('calendarSheetId', 'calendarTab'):
-        if key in data:
-            changes[key] = str(data[key] or '').strip()
+    if 'calendarSheetId' in data:
+        sheet = str(data['calendarSheetId'] or '').strip()
+        found = re.search(r'/spreadsheets/d/([A-Za-z0-9_-]+)', sheet)  # a pasted link keeps only the sheet's ID
+        sheet = found.group(1) if found else sheet
+        if sheet and not re.fullmatch(r'[A-Za-z0-9_-]{20,200}', sheet):
+            raise ApiError("Calendar sheet ID: paste the Google Sheet's link or its ID (the part after /d/ in the link)")
+        changes['calendarSheetId'] = sheet
+    if 'calendarTab' in data:
+        tab = ' '.join(str(data['calendarTab'] or '').split())
+        if '://' in tab or len(tab) > 100:
+            raise ApiError('Calendar tab: enter the name of the tab at the bottom of the sheet (for example "Email blasts"), '
+                           'not a link; up to 100 characters')
+        changes['calendarTab'] = tab
     if 'calendarRules' in data:
         changes['calendarRules'] = clean_calendar_rules(data['calendarRules'])
     return changes
@@ -734,15 +744,42 @@ def owner_audit(request):
 
 # ---- owner: learning ------------------------------------------------------------------------
 
+SCOPE_ORDER = {'platform': 0, 'brand': 1, 'industry': 2}
+
+
+def learning_title(scope, category, label):
+    return f'Learning: {category}' if scope == 'platform' else f'Learning: {category} ({label})'
+
+
 def learning_candidates():
+    """Repeated CIM revision requests grouped by scope (OWN-03). Company-scope corrections never become candidates;
+    industry ones count deals of the same industry, brand ones deals of the same brand, platform ones any deals.
+    Requests made before scopes existed count as platform, as they did before."""
     rows = (ReviewItem.objects.filter(kind=ReviewItem.Kind.REVISION).exclude(category__isnull=True).exclude(category='')
-            .values('category').annotate(deals=Count('deal', distinct=True), requests=Count('id')).order_by('-deals', 'category'))
+            .exclude(scope='company')
+            .values('category', 'scope', 'deal_id', 'deal__industry', 'deal__organization_id', 'deal__organization__name'))
+    groups = {}
+    for r in rows:
+        scope = r['scope'] or 'platform'
+        if scope == 'industry':
+            key = r['deal__industry'] or 'Other'
+            label = f'{key} industry'
+        elif scope == 'brand':
+            key, label = str(r['deal__organization_id']), r['deal__organization__name']
+        else:
+            key, label = '', 'Every CIM'
+        group = groups.setdefault((scope, r['category'], key), {'deals': set(), 'requests': 0, 'label': label})
+        group['deals'].add(r['deal_id'])
+        group['requests'] += 1
     proposed = set(ChangeProposal.objects.filter(title__startswith='Learning: ').values_list('title', flat=True))
     out = []
-    for r in rows:
-        title = f"Learning: {r['category']}"
-        out.append({'category': r['category'], 'deals': r['deals'], 'requests': r['requests'],
-                    'candidate': r['deals'] >= LEARNING_THRESHOLD, 'proposed': title in proposed})
+    for (scope, category, key), group in groups.items():
+        title = learning_title(scope, category, group['label'])
+        deals = len(group['deals'])
+        out.append({'category': category, 'scope': scope, 'key': key, 'label': group['label'], 'title': title,
+                    'deals': deals, 'requests': group['requests'], 'candidate': deals >= LEARNING_THRESHOLD,
+                    'proposed': title in proposed})
+    out.sort(key=lambda c: (-c['deals'], SCOPE_ORDER[c['scope']], c['category'], c['label']))
     return out
 
 
@@ -750,17 +787,26 @@ def learning_candidates():
 def owner_learning(request):
     require_owner(request)
     if request.method == 'POST':
-        category = str(read_json(request).get('category') or '').strip()
-        match = next((c for c in learning_candidates() if c['category'] == category), None)
+        data = read_json(request)
+        category = str(data.get('category') or '').strip()
+        scope, key = str(data.get('scope') or 'platform'), str(data.get('key') or '')
+        match = next((c for c in learning_candidates()
+                      if (c['category'], c['scope'], c['key']) == (category, scope, key)), None)
         if match is None or not match['candidate']:
-            raise ApiError(f'A category needs revision requests in at least {LEARNING_THRESHOLD} deals to be proposed', status=409)
+            raise ApiError(f'A correction needs revision requests in at least {LEARNING_THRESHOLD} deals to be proposed '
+                           '(of the same industry or brand for those scopes; corrections for one company are never '
+                           'proposed)', status=409)
         if match['proposed']:
             raise ApiError('This improvement has already been proposed', status=409)
+        where = {'industry': f' of the {key} industry', 'brand': f' of {match["label"]}'}.get(scope, '')
         p = ChangeProposal.objects.create(
-            title=f'Learning: {category}', scope=ChangeProposal.Scope.PLATFORM, occurrences=match['deals'],
-            description=f'Brokers asked for "{category}" CIM revisions in {match["deals"]} deals '
-                        f'({match["requests"]} requests). Candidate permanent improvement to the CIM rules or prompts.')
-        log(request, 'learning.proposed', None, 'change_proposal', p.id, {'category': category})
+            title=match['title'], scope=scope, occurrences=match['deals'],
+            organization=Organization.objects.get(id=key) if scope == 'brand' else None,
+            payload={'industry': key} if scope == 'industry' else {},
+            description=f'Brokers asked for "{category}" CIM revisions in {match["deals"]} deals{where} '
+                        f'({match["requests"]} requests). Candidate permanent improvement to the CIM rules or prompts'
+                        f'{" for " + match["label"] if scope != "platform" else ""}.')
+        log(request, 'learning.proposed', None, 'change_proposal', p.id, {'category': category, 'scope': scope, 'key': key})
     return JsonResponse({'threshold': LEARNING_THRESHOLD, 'categories': learning_candidates()})
 
 
@@ -770,8 +816,25 @@ def money(value):
     return float(value or 0)
 
 
+def _grouped(calls, field, label):
+    """[{name: label, cost, calls, tokens}] for calls grouped by `field`, the labels merged, highest cost first."""
+    merged = {}
+    for r in calls.values(field).annotate(cost=Sum('cost_usd'), n=Count('id'), tin=Sum('input_tokens'), tout=Sum('output_tokens')):
+        row = merged.setdefault(label(r[field]), {'cost': Decimal('0'), 'calls': 0, 'tokens': 0})
+        row['cost'] += r['cost'] or 0
+        row['calls'] += r['n']
+        row['tokens'] += (r['tin'] or 0) + (r['tout'] or 0)
+    return sorted(({'name': k, 'cost': money(v['cost']), 'calls': v['calls'], 'tokens': v['tokens']} for k, v in merged.items()),
+                  key=lambda r: (-r['cost'], r['name']))
+
+
 def costs_payload():
-    calls = AiCall.objects.all()
+    """Charged spend (development calls excluded, as in a deal's spend against its budget), by deal, task, agent,
+    workflow and month; development calls on their own line."""
+    from operations.ai import agent_label, workflow_for
+
+    calls = AiCall.objects.filter(is_development=False)
+    development = AiCall.objects.filter(is_development=True).aggregate(cost=Sum('cost_usd'), calls=Count('id'))
     totals = calls.aggregate(cost=Sum('cost_usd'), calls=Count('id'), tokens_in=Sum('input_tokens'), tokens_out=Sum('output_tokens'))
     by_deal = (calls.exclude(deal__isnull=True).values('deal_id', 'deal__code', 'deal__company_name', 'deal__ai_soft_limit_usd',
                                                       'deal__ai_hard_limit_usd')
@@ -781,10 +844,13 @@ def costs_payload():
     return {
         'totals': {'cost': money(totals['cost']), 'calls': totals['calls'], 'inputTokens': totals['tokens_in'] or 0,
                    'outputTokens': totals['tokens_out'] or 0},
+        'development': {'cost': money(development['cost']), 'calls': development['calls']},
         'byDeal': [{'dealId': str(r['deal_id']), 'deal': f"{r['deal__code']} {r['deal__company_name']}", 'cost': money(r['cost']),
                     'calls': r['calls'], 'soft': money(r['deal__ai_soft_limit_usd']) if r['deal__ai_soft_limit_usd'] is not None else None,
                     'hard': money(r['deal__ai_hard_limit_usd']) if r['deal__ai_hard_limit_usd'] is not None else None} for r in by_deal],
         'byTask': [{'task': r['task_type'], 'cost': money(r['cost']), 'calls': r['calls']} for r in by_task],
+        'byAgent': [{'agent': r.pop('name'), **r} for r in _grouped(calls, 'agent', agent_label)],
+        'byWorkflow': [{'workflow': r.pop('name'), **r} for r in _grouped(calls, 'task_type', workflow_for)],
         'byMonth': [{'month': r['month'].strftime('%Y-%m'), 'cost': money(r['cost']), 'calls': r['calls']} for r in by_month],
         'brands': [{'_id': str(o.id), 'name': o.name, 'budgetRules': o.budget_rules or {}}
                    for o in Organization.objects.filter(is_active=True).order_by('name')],

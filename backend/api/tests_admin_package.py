@@ -226,6 +226,27 @@ class ReminderRecipientsTest(AdminPackageBase):
 
 
 class BrandConsoleTest(AdminPackageBase):
+    SHEET = '1Z_jNzLAkf_d932O7Ytestsheetid0123456789abcd'
+
+    def test_a_pasted_sheet_link_keeps_only_the_sheet_id(self):
+        self.sign_in('admin@example.com')
+        link = f'https://docs.google.com/spreadsheets/d/{self.SHEET}/edit?gid=0#gid=0'
+        response = self.send('patch', f'/api/admin/brands/{self.wc.id}', {'calendarSheetId': link, 'calendarTab': 'Email blasts'})
+        self.assertEqual(response.status_code, 200, response.content)
+        org = Organization.objects.get(id=self.wc.id)
+        self.assertEqual((org.calendar_sheet_id, org.calendar_tab), (self.SHEET, 'Email blasts'))
+
+    def test_a_link_or_long_text_in_the_calendar_fields_is_a_plain_message(self):
+        self.sign_in('admin@example.com')
+        link = f'https://docs.google.com/spreadsheets/d/{self.SHEET}/edit?gid=0#gid=0'
+        for body in ({'calendarTab': link}, {'calendarTab': 'x' * 101}, {'calendarSheetId': 'https://example.com/not-a-sheet'},
+                     {'calendarSheetId': 'y' * 201}):
+            response = self.send('patch', f'/api/admin/brands/{self.wc.id}', body)
+            self.assertEqual(response.status_code, 400, body)
+            self.assertIn('Calendar', response.json()['error'])
+        org = Organization.objects.get(id=self.wc.id)
+        self.assertIsNone(org.calendar_tab)
+
     def test_owner_emails_apply_and_the_brand_line_waits_for_the_owner(self):
         self.sign_in('admin@example.com')
         response = self.send('patch', f'/api/admin/brands/{self.wc.id}',

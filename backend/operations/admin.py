@@ -11,8 +11,8 @@ class JobAdmin(admin.ModelAdmin):
 
 @admin.register(AiModel)
 class AiModelAdmin(admin.ModelAdmin):
-    list_display = ('provider', 'name', 'tier', 'allows_confidential', 'is_active')
-    list_filter = ('tier', 'allows_confidential', 'is_active')
+    list_display = ('provider', 'name', 'tier', 'allows_confidential', 'supports_images', 'is_active')
+    list_filter = ('tier', 'allows_confidential', 'supports_images', 'is_active')
 
 
 @admin.register(AiCall)

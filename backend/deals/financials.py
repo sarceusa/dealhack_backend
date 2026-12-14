@@ -1,7 +1,9 @@
 """Financial intake, deterministic reconciliation (FIN-05), add-backs (FIN-03), the financial review (FIN-04)
 and the CIM readiness gate (FIN-06).
 
-All arithmetic is plain code: no AI is involved in deciding whether numbers reconcile.
+All arithmetic is plain code: no AI is involved in deciding whether numbers reconcile. Figures are read from an
+uploaded spreadsheet or text PDF by plain code; only when a PDF has text but no recognisable table may the AI read it,
+and its reading is used only if every amount appears on the page it cites. Extracted figures are never verified.
 
 Rules taken from the client prototype (G1.6.2):
 * a blank figure is unknown, never $0; zero and negative values are kept as entered;
@@ -592,7 +594,12 @@ def _grid(path):
 
 def extract_rows(path):
     """Find a Year x (Revenue/Gross Profit/SDE/EBITDA) table in either orientation. Returns client rows or []."""
-    grid = [list(r) for r in _grid(path) if r and any(c not in (None, '') for c in r)]
+    return rows_from_grid(_grid(path))
+
+
+def rows_from_grid(grid):
+    """Client rows from a table (a list of rows of cells), in either orientation, or []."""
+    grid = [list(r) for r in grid if r and any(c not in (None, '') for c in r)]
     # Orientation A: header row has metric names, one row per year.
     for index, header in enumerate(grid):
         columns = {i: _match_metric(c) for i, c in enumerate(header)}
@@ -621,20 +628,237 @@ def extract_rows(path):
     return []
 
 
-def import_spreadsheet(deal, stored, user):
-    """Turn an uploaded statement into an unverified draft review. Returns a notice for the broker."""
+# ---- PDF statements ---------------------------------------------------------------------------
+
+MAX_PDF_PAGES = 30
+VALUE_RE = re.compile(r'^(?:\(?-?\$?\d[\d,]*(?:\.\d+)?\)?|fy\s?(?:19|20)\d{2})$', re.I)
+AMOUNT_RE = re.compile(r'\(?-?\$?\d[\d,]*(?:\.\d+)?\)?')
+AI_KEYS = ('revenue', 'cogs', 'grossProfit', 'sde', 'ebitda', 'netIncome')
+MAX_AI_TEXT = 12000  # of all page text sent to the AI
+EXTRACT_SYSTEM = (
+    'You read the yearly figures stated in the text of a financial statement. Copy each figure exactly as written; '
+    'never calculate, estimate or convert. Give each row the page it is on. Reply with JSON only: {"rows": [{"year": '
+    '2024, "page": 1, "revenue": "1,000,000", "cogs": "", "grossProfit": "", "sde": "", "ebitda": "", '
+    '"netIncome": ""}]}, leaving out what the text does not state, or {"rows": []} if it states none.')
+
+
+class UnreadablePdf(Exception):
+    pass
+
+
+class LockedPdf(UnreadablePdf):
+    pass
+
+
+def _place(values, columns):
+    """The figures of one line put under the years of the header line (x centres `columns`): a figure under no year
+    (a Note column, a % column) is left out; None when two figures sit under one year (ambiguous)."""
+    half = min((b - a for a, b in zip(columns, columns[1:])), default=120) / 2
+    cells = [''] * len(columns)
+    for word in values:
+        middle = (word[0] + word[2]) / 2
+        index = min(range(len(columns)), key=lambda i: abs(columns[i] - middle))
+        if abs(columns[index] - middle) > half:
+            continue
+        if cells[index]:
+            return None
+        cells[index] = word[4]
+    return cells
+
+
+def _words_grid(page):
+    """Rows of a page's words: words on one line (within 3 points) left to right, as [label, value, value...]. Below a
+    line of years, each figure goes in the column of the year it sits under, so an empty cell ("-" or blank) leaves
+    that year empty instead of shifting the next figure into it."""
+    words = sorted(page.get_text('words'), key=lambda w: ((w[1] + w[3]) / 2, w[0]))
+    lines = []
+    for word in words:
+        middle = (word[1] + word[3]) / 2
+        if lines and abs(lines[-1][0] - middle) <= 3:
+            lines[-1][1].append(word)
+        else:
+            lines.append([middle, [word]])
+    grid, columns = [], None
+    for _, line in lines:
+        label, values = [], []
+        for word in sorted(line, key=lambda w: w[0]):
+            if VALUE_RE.match(word[4]):
+                values.append(word)
+            elif not values:
+                label.append(word[4])
+        texts = [w[4] for w in values]
+        if values and all(_year(t) for t in texts):  # a header line of years: the columns of the lines below
+            columns = [(w[0] + w[2]) / 2 for w in values]
+        elif columns and values:
+            texts = _place(values, columns) or []
+        grid.append([' '.join(label), *texts])
+    return grid
+
+
+def pdf_pages(path):
+    """[(page number, text, rows found on the page)]. Raises UnreadablePdf."""
+    import pymupdf
+
+    try:
+        document = pymupdf.open(path)
+    except Exception as exc:
+        raise UnreadablePdf(str(exc))
+    if document.needs_pass:
+        document.close()
+        raise LockedPdf('password-protected')
+    pages = []
+    try:
+        for number, page in enumerate(document, start=1):
+            if number > MAX_PDF_PAGES:
+                break
+            text = page.get_text()
+            rows = []
+            try:
+                for table in page.find_tables().tables:
+                    rows = rows_from_grid(table.extract())
+                    if rows:
+                        break
+            except Exception:
+                rows = []
+            if not rows and text.strip():
+                rows = rows_from_grid(_words_grid(page))
+            pages.append((number, text, rows))
+    except Exception as exc:  # a damaged page: the broker enters the figures
+        raise UnreadablePdf(str(exc))
+    finally:
+        document.close()
+    return pages
+
+
+def _page_amounts(text):
+    found = set()
+    for token in AMOUNT_RE.findall(text):
+        try:
+            amount = to_amount(token, 'amount')
+        except FinancialError:
+            continue
+        if amount is not None:
+            found.add(amount)
+    return found
+
+
+def ai_rows(deal, name, pages):
+    """The AI's reading of page text, accepted only when every year and amount is on the page it cites. [] if none."""
+    from operations.ai import AiBlocked, ai_complete, extract_json, quick_calls
+
+    texts, used = {}, 0
+    for number, text, _ in pages:
+        text = ' '.join(text.split())
+        if text and used < MAX_AI_TEXT:
+            texts[number] = text[:MAX_AI_TEXT - used]
+            used += len(texts[number])
+    amounts = {number: _page_amounts(text) for number, text in texts.items()}
+
+    def parse(reply):
+        data = extract_json(reply)
+        rows = data.get('rows') if isinstance(data, dict) else None
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValueError('expected {"rows": [{"year": 2024, "page": 1, "revenue": "..."}]}')
+        return rows
+
+    def validate(reply):
+        try:
+            rows = parse(reply)
+        except ValueError as exc:
+            return str(exc) or 'not valid JSON'
+        for row in rows:
+            page, year = row.get('page'), _year(row.get('year'))
+            if page not in texts:
+                return f'page {page} is not in the document'
+            if not year or str(year) not in texts[page]:
+                return f'year {row.get("year")} is not on page {page}'
+            for key in AI_KEYS:
+                if row.get(key) in (None, ''):
+                    continue
+                try:
+                    amount = to_amount(row[key], key)
+                except FinancialError:
+                    return f'{key} "{row[key]}" is not a number'
+                if amount not in amounts[page]:
+                    return f'{key} {row[key]} for {year} is not on page {page}'
+        return None
+
+    if not texts:
+        return []
+    prompt = 'Read the yearly figures in this financial statement.\n' + json.dumps(
+        {'pages': [{'page': n, 'text': t} for n, t in texts.items()]}, ensure_ascii=False)
+    try:
+        with quick_calls():
+            reply = ai_complete('financial_extract', prompt, system=EXTRACT_SYSTEM, deal=deal, agent='financial_reader',
+                                confidential=True, use_cache=False, validate=validate)
+    except AiBlocked:  # also AiRejected: nothing usable, so the broker enters the figures
+        return []
+    rows = []
+    for row in parse(reply):
+        values = {key: row[key] for key in AI_KEYS if row.get(key) not in (None, '')}
+        if values:
+            rows.append({'year': _year(row['year']), **values,
+                         'sourceNote': f'Read by AI from {name}, page {row["page"]}'[:255]})
+    return rows
+
+
+NO_TABLE = 'File saved. No Year / Revenue / SDE / EBITDA table was recognised, so please enter the figures below.'
+
+
+def has_figures(deal):
+    """Whether the deal's financial review (draft or approved) already holds figures."""
+    review = deal.financial_reviews.order_by('-version').first()
+    return review is not None and review.lines.exists()
+
+
+def import_statement(deal, stored, user):
+    """Turn an uploaded statement (.xlsx, .csv or a text PDF) into an unverified draft review. Returns a notice for
+    the broker. A PDF fills the review only while it has no figures: a statement uploaded after the broker entered,
+    verified or approved figures is kept as evidence and changes nothing (no AI reading either)."""
     from django.conf import settings
 
     path = Path(settings.PRIVATE_MEDIA_ROOT) / stored.storage_key
-    try:
-        rows = extract_rows(path)
-    except Exception:
-        rows = []
+    name = stored.original_name
+    where = ''
+    if path.suffix.lower() == '.pdf':
+        try:
+            pages = pdf_pages(path)
+        except LockedPdf:
+            return 'File saved, but the PDF is password-protected, so its figures cannot be read. Please enter them below.'
+        except UnreadablePdf:
+            return 'File saved, but the PDF could not be read. Please enter the figures below.'
+        if not any(text.strip() for _, text, _ in pages):
+            return 'File saved. This PDF has no readable text (it may be a scan). Please enter the figures below.'
+        found = next(((number, rows) for number, _, rows in pages if rows), None)
+        keep = has_figures(deal)
+        if found:
+            number, rows = found
+            where = f', page {number}'
+            if keep:
+                return (f'File saved. Figures were found in {name}{where} but not filled in, because the financial '
+                        'review already has figures. Check those against this statement.')
+            rows = [{**r, 'sourceNote': f'Extracted from {name}, page {number}'[:255]} for r in rows]
+        elif keep:
+            return 'File saved. The figures already in the financial review were kept; check them against this statement.'
+        else:
+            rows = ai_rows(deal, name, pages)
+            if rows:
+                pages_used = sorted({r['sourceNote'].rsplit('page ', 1)[-1] for r in rows}, key=int)
+                where = f' (read by AI, page{"s" if len(pages_used) > 1 else ""} {", ".join(pages_used)})'
+    else:
+        try:
+            rows = extract_rows(path)
+        except Exception:
+            rows = []
+        rows = [{**r, 'sourceNote': f'Extracted from {name}'[:255]} for r in rows]
     if not rows:
-        return 'File saved. No Year / Revenue / SDE / EBITDA table was recognised, so please enter the figures below.'
+        return NO_TABLE
     try:
-        rows = [{**r, 'brokerVerified': False, 'sourceNote': f'Extracted from {stored.original_name}'[:255]} for r in rows]
+        rows = [{**r, 'brokerVerified': False} for r in rows]
         save_rows(deal, rows, user=user, source_file=stored)
     except FinancialError as exc:
         return f'File saved, but the figures could not be read automatically ({exc}). Please enter them below.'
-    return f'Extracted {len(rows)} year(s) from {stored.original_name}. Check each figure against the statement and tick "Verified".'
+    return f'Extracted {len(rows)} year(s) from {name}{where}. Check each figure against the statement and tick "Verified".'
+
+
+import_spreadsheet = import_statement  # the earlier name

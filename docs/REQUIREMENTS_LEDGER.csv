@@ -9,15 +9,15 @@ COST-03,Confidential-data provider controls,Implemented+Tested,choose_model conf
 COST-04,Model quality-cost benchmark,Partial,AiModel.benchmarks used as min_score gate,Benchmark OM and real runs
 COST-05,Dynamic escalation and bounded retries,Implemented+Tested,validate()-driven escalation; AI_MAX_ATTEMPTS; tests_ai,
 COST-06,Caching and context discipline,Implemented+Tested,AiCacheEntry fingerprint cache; tests_ai,
-COST-07,Per-job cost and transparency,Partial,"AiCall row per attempt with tokens/cost/routing_reason; owner console spend by deal, task and month. No per-agent or per-workflow view yet (audit 2026-12-10, C-4)",
-COST-08,Budget controls and alerts,Partial,Per-deal hard limit blocks (tests_ai); alerts not built,Budget figures from client
+COST-07,Per-job cost and transparency,Implemented+Tested,"AiCall row per attempt with tokens/cost/routing_reason; owner console Costs: spend by deal, task, month, agent and workflow (Seller Interview, CIM, Listing content, Buyer Q&A, Research, Financials), development calls on a separate line (operations/ai.workflow_for, AGENT_LABELS; tests_costs.CostBreakdownTest, tests_budget.LabelsTest)",
+COST-08,Budget controls and alerts,Implemented+Tested,"Per-deal hard limit blocks (tests_ai); soft- and hard-limit alerts once per deal and limit: in-app notification to the broker, brand admins and owners, email to the brand alert addresses; raising the limit re-arms it (operations/tests_budget.BudgetAlertTest)",Budget figures and alert addresses (Q9)
 COST-09,Monthly optimization and regression,Not started,,Production usage data
 COST-10,Shared cost requirements,Partial,see COST-01,
 DEL-01,Completion bundle,Implemented+Tested,"collateral/delivery.py: 8 slots + MANIFEST.json zip, only while CIM and listing are current (409 otherwise); Delivery tab; api/tests_phase3.py BundleTest",
 DEL-02,Notifications,Implemented+Tested,"operations/email.py outbox: invite, submitted, admin listing, 24h reminder (tests_seller, tests_listings)",SMTP/provider credentials
 DOC-01,Approval evidence,Implemented+Tested,AuditEvent append-only + approved_by/approved_at + DB lock triggers,
 DOC-02,Handoff package,Partial,docs/*,
-FIN-01,Financial intake,Implemented+Tested,"Upload; CSV/XLSX table extraction (deals/financials.py, tests_financials)",
+FIN-01,Financial intake,Implemented+Tested,"Upload; CSV/XLSX table extraction; text PDFs read the same way (tables, then lines of words with each figure under its year column), each period noted with its page and left unverified, and only while the review has no figures (a later upload never replaces or reopens them); AI fallback only with amounts found on the cited page; scanned or password-protected PDFs ask for manual entry, no OCR (deals/financials.py, tests_financials, tests_financials_pdf.PdfStatementTest)",
 FIN-02,Structured financials,Implemented+Tested,FinancialReview/FinancialLine versions; PATCH financials,
 FIN-03,Adjustment schedule,Implemented+Tested,Add-backs with evidence document and acceptance; api/tests_prototype.py,Client to confirm add-back categories
 FIN-04,Financial dashboard,Implemented+Tested,"Review states, conflicts with resolution notes, currency/FX, newer-business exception, explicit approval; api/tests_prototype.py",
@@ -31,13 +31,13 @@ GOV-05,Cost governance,Partial,see COST-*,
 GOV-06,Evidence-based completion,Partial,"Automated backend suite on PostgreSQL (count in docs/TEST_PLAN.md), frontend node tests, browser end-to-end test e2e/run.py with screenshots",Client acceptance
 GOV-07,Source inventory,Implemented,"import_question_library (38), parse_listing_examples (50), import_approved_copy (50)",
 GOV-08,Design inventory,Partial,legacy_react_client,
-IMG-01,Image pipeline,Partial,"Company-supplied/authorized images on cover or page with private provenance (collateral/images.py, CimImageTest)",Free commercial-use image search needs an image provider
-IMG-02,Image assessment,Partial,"Minimum size per slot, centre crop to slot shape, placement findings; CimImageTest",Visual relevance review by the Principal Editor needs the AI provider
+IMG-01,Image pipeline,Implemented+Tested,"Company-supplied/authorized images on cover or page with private provenance (collateral/images.py, CimImageTest); free stock photos from Unsplash: server-side search refusing queries that name the business, Unsplash+ excluded, photo re-read by id and downloaded from Unsplash's image server only, private provenance, download trigger job, in-app credit (collateral/stock.py, api/tests_stock_images.py StockClientTest/StockApiTest, src/lib/stock.test.js; D52)","Unsplash access key; production approval"
+IMG-02,Image assessment,Implemented+Tested,"Minimum size per slot, centre crop to slot shape, placement findings; Principal Editor shows each rendered page to an approved vision model (poor or irrelevant images, cut-off or overlapping elements, empty areas, off-brand colours); skipped with a note when no vision model is approved (CimImageTest, tests_cim_editor.ImageReviewTest, VisionRoutingTest, VisionRequestTest)",Approved vision-capable AI model (Q7)
 INT-01,Immediate draft interview,Implemented+Tested,interviews/services.generate_initial on deal creation (tests_interview),
 INT-02,Adaptive questions,Partial,Library by industry + AI tailoring job (mock provider),AI provider keys
 INT-03,Prepopulation integrity,Implemented+Tested,answer_state=prefilled with source; prefilled is not counted as confirmed,
 INT-04,Interview editor,Implemented+Tested,"PATCH interview, Word export/import round trip, suggestions",
-INT-05,Interview editorial QA,Not started,,AI provider keys
+INT-05,Interview editorial QA,Implemented+Tested,"Editorial review after AI suggestions and on demand: code checks (repeats, placeholders, two questions in one, long questions, punctuation, unconfirmed AI-draft figures) plus an AI editor pass; Major/Minor findings with a suggested fix, Fixed/Dismiss, advisory (never blocks approval or sending) (interviews/editorial.py, tests_interview_editorial)",Approved AI provider (Q7)
 INT-06,Follow-up interview,Implemented+Tested,"deals/completeness.py followup_candidates/add_followups (open, unconfirmed prefill, answer < 25 chars) -> ""Follow-up questions"" section, interview reopens; step 2 panel after submission (components/FollowupPanel.jsx); CompletenessTest",
 LST-01,Marketplace content,Implemented+Tested,"collateral/listing_rules.py: 4,000 chars, prose only, no URLs (tests_listings)",
 LST-02,Company Overview,Implemented+Tested,"Sections per business type: optional Intro first, Business Model and SBA optional; traditional businesses get optional Marketing & Customers; Overview 40%+ similar to the Marketplace blocks (listing_rules.overview_sections; tests_listing_writer ListingCheckTest)",
@@ -54,7 +54,7 @@ OM-03,Page design,Partial,"House outline: cover, notice, contents, dividers, KPI
 OM-04,Editable output,Implemented+Tested,python-pptx editable PPTX stored per version,
 OM-05,Buyer-facing standards,Partial,enforce_publishable gates,
 OM-06,Visual QA,Implemented+Tested,Geometry checks + LibreOffice PDF + page PNGs; slide-count check (RealRenderTest),
-OM-07,Principal Editor,Partial,"Deterministic checks on the rendered PDF (safe area, fonts, placeholders, internal text, figures) + AI content review, at most 2 correction rounds; approval waits for the review (tests_cim_editor)",Vision review of page images (B6)
+OM-07,Principal Editor,Implemented+Tested,"Deterministic checks on the rendered PDF (safe area, fonts, placeholders, internal text, figures) + AI content review + vision review of the page images (3 pages per call), at most 2 correction rounds; approval waits for the review (tests_cim_editor incl. ImageReviewTest)",Approved vision-capable AI model (Q7)
 OM-08,Revision controls,Implemented+Tested,Targeted page revision -> new version; a Whole CIM revision revises each affected page; approved versions locked by trigger (tests_cim_foundation). Corrected 2026-12-11: Whole CIM used to change only the last page,
 OPS-01,Agent model routing,Implemented+Tested,operations/ai.py,
 OPS-02,Background tasks,Implemented+Tested,Job registry + Celery; JOBS_INLINE in dev/tests,
@@ -75,14 +75,14 @@ PORT-09,Voice input,Not started,,
 PORT-10,Admin dashboard,Implemented+Tested,"Administration console tabs: queue & exceptions (stale/blocked validity, failed jobs/emails), listings, brand calendar, deliveries outbox, brands, users; api/console_views.py; AdminConsoleTest",
 PORT-11,Admin correction box,Implemented+Tested,ChangeProposal flow proposed -> approved/rejected (owner) -> deployed (commit SHA) -> rolled back; Corrections tab; AdminConsoleTest.test_correction_flow,
 PORT-12,Settings,Implemented+Tested,"Settings page: name, time zone (zoneinfo), notification preference email_app/app/none; MFA endpoints; NotificationTest.test_settings_validation",Notification emails need an email provider (Q10)
-QNA-01,Buyer Q&A,Implemented+Tested,"collateral/qa.py: up to 60 items, fact-check status, anonymity scan, approval freezes version + DOCX; Buyer Q&A tab; BuyerQaTest",
+QNA-01,Buyer Q&A,Implemented+Tested,"collateral/qa.py: up to 60 items, fact-check status, anonymity scan, approval freezes version + DOCX; Buyer Q&A tab; Draft answers with AI fills only empty answers from the approved CIM, each kept ""needs check"" with an AI draft label; unsupported figures and identifying details rejected (BuyerQaTest, tests_qa_writer.QaDraftTest)",
 REL-01,Relaunch workspace,Implemented+Tested,POST relaunch -> Launch n+1 (tests_listings),
 REL-02,Relaunch outputs,Implemented+Tested,"New listing version (AI draft or broker copy, below 60% similar) + its own blast slot, admin form and ""(Relaunch)"" email on approval (tests_calendar_auto, tests_listings, e2e/run.py)",
 REL-03,Conditional OM refresh,Implemented+Tested,"collateral/relaunch.plan: areas financials/operations/ownership/price; price-only keeps the CIM; other areas withdraw it; financials reopen for review; operations/ownership reopen interview answers until confirmed (tests_phase2, tests_listings)",
 RES-01,Company research,Partial,"Manual research by topic (8 topics) with source URL or uploaded document, verification and review hash; internal evidence shown separately; Research tab; ResearchTest",Research provider + AI keys for automatic research
 RES-02,Research provenance,Implemented+Tested,"ResearchItem topic, source URL or source_file, retrieved date (not future), added_by, verified_by; verified findings listed on the CIM step",
 RES-03,Research validation,Implemented+Tested,"Topic status Verified / Sourced awaiting verification / Internal evidence only / Pending; review bound to research hash -> stale on change; advisory, never blocks the CIM",
-SEC-01,Confidentiality,Partial,"Private media, hashed tokens, Fernet MFA secrets, confidential-only models",Security review
+SEC-01,Confidentiality,Partial,"Private media, hashed tokens, Fernet MFA secrets, confidential-only models; internal pre-check 2026-12-13 (docs/SECURITY_PRECHECK.md): every API view checks access or is listed as public (api/access_inventory.py, manage.py view_access, tests_security.AccessInventoryTest), unused /accounts/ pages removed, dependency audits clean",Independent security review; approval of F1/F2/F8 in SECURITY_PRECHECK.md
 SEC-02,Storage and resilience,Partial,deploy/backup.sh + restore_drill.sh written; not executed,Droplet access
 TST-01,Historical benchmarks,Partial,Reference libraries imported (50/50/38),Benchmark OM
 TST-02,Full journey,Partial,"Browser end-to-end test of Steps 1-6 (e2e/run.py: create, edit, send, client finishes, financials, CIM, listing, admin package, relaunch, saved emails); local run 2026-12-11: 62 checks passing; not in CI yet",Google Sheets step (Q4); CI runner with Chrome and LibreOffice
@@ -95,8 +95,8 @@ PORT-13,Seller finish flow,Implemented+Tested,"Section navigation, Next outstand
 NOT-01,In-app notifications,Implemented+Tested,operations.Notification created from AuditEvent post_save (operations/notifications.py RULES); actor excluded; pref none suppresses; bell with unread count; Notifications page; NotificationTest,
 OWN-01,Owner decisions,Implemented+Tested,"operations.OwnerDecision seeded OD-17, OD-18, Q1-Q13; decide/reopen in Owner console; OwnerConsoleTest",
 OWN-02,Owner audit review,Implemented+Tested,Owner console audit tab: latest 200 AuditEvents filtered by deal/action,
-OWN-03,Learning from revisions,Partial,"CIM revision keyword categories in >= 2 deals become candidates; propose -> ChangeProposal with occurrences (OwnerConsoleTest.test_learning_threshold). Not yet: classification as company/industry/brand/platform, fixed-template proposals only. Corrected 2026-12-11",
-OWN-04,Cost dashboard and budgets,Partial,No per-agent or per-workflow breakdown yet (corrected 2026-12-11). Built:AiCall spend by deal/task/month; brand default hard limit (Organization.budget_rules.dealHardUsd) enforced in operations/ai.hard_limit; per-deal limits; OwnerConsoleTest.test_costs_and_budgets,Budget figures (Q9)
+OWN-03,Learning from revisions,Implemented+Tested,"Each CIM revision request gets a scope (company, industry, brand, platform) suggested from its text, editable by the broker; candidates by scope: industry 2+ deals of the same industry, brand 2+ deals of the same brand (proposal names the brand), platform 2+ deals, company never; propose -> ChangeProposal with scope and occurrences (tests_learning_scope, OwnerConsoleTest.test_learning_threshold)",
+OWN-04,Cost dashboard and budgets,Implemented+Tested,"Owner Costs: spend by deal, task, month, agent and workflow, development calls separate; brand default hard limit (Organization.budget_rules.dealHardUsd) enforced in operations/ai.hard_limit; per-deal limits; soft-limit alerts (OwnerConsoleTest.test_costs_and_budgets, CostBreakdownTest, BudgetAlertTest)",Budget figures (Q9)
 P4-01,Edit intake after creation and regenerate the interview (answers kept where the question matches),Implemented+Tested,PATCH deals/<id>; POST interview/regenerate; tests_phase4 IntakeEditTest/RegenerateTest,
 P4-02,Duplicate deal warning before creating a deal,Implemented+Tested,GET deals/duplicates; CreateDeal.jsx; tests_phase4 DuplicateTest,
 P4-03,"Upload rules (empty, size/count per category, duplicate content) and Documents page with soft delete",Implemented+Tested,api/views.py save_upload/deal_file; Documents.jsx; tests_phase4 UploadRulesTest/DocumentsTest,

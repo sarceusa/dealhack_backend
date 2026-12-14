@@ -118,6 +118,9 @@ class StoredFile(BaseModel):
     # (a page without a key) (IMG-01). Provenance stays in source_platform / license_name and is never printed in
     # buyer-facing material.
     cim_use = models.CharField(max_length=80, null=True, blank=True)
+    # Where a picture came from when DealHack fetched it (free stock, D52): provider, photo id, photographer and links,
+    # licence, date. Private; never printed in buyer-facing material.
+    provenance = models.JSONField(default=dict, blank=True)
     uploaded_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     uploaded_by_seller = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)

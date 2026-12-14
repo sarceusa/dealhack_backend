@@ -19,6 +19,7 @@ class MfaTest(ApiTestBase):
         self.assertEqual(setup.status_code, 200)
         secret = setup.json()['secret']
         self.assertTrue(setup.json()['otpauthUrl'].startswith('otpauth://totp/'))
+        self.assertTrue(setup.json()['qr'].startswith('data:image/svg+xml'))  # scannable QR of the same key
         user = User.objects.get(email='broker@example.com')
         self.assertNotIn(secret, user.mfa_secret_encrypted)  # stored encrypted
         self.assertEqual(self.send('post', '/api/auth/mfa/enable', {'code': '000000'}).status_code, 400)

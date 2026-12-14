@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello,</p>
+{% if kind == 'hard' %}<p>AI work on <strong>{{ company_name }}</strong> ({{ deal_code }}) has stopped: the deal reached its AI budget of ${{ limit }} (${{ spent }} spent). An authorised owner can raise the limit in the owner console to let the work continue.</p>
+{% else %}<p>AI spend on <strong>{{ company_name }}</strong> ({{ deal_code }}) has passed the deal's soft limit of ${{ limit }}: ${{ spent }} spent so far.{% if hard %} AI work continues until the hard limit of ${{ hard }}.{% endif %}</p>{% endif %}
+<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Open the deal</a></p>
+{% endblock %}

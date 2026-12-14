@@ -16,6 +16,12 @@ finishes. It:
    a new version, which is rendered and reviewed again. A correction is applied only while the reviewed version is
    still the latest, and only when the AI's corrected text passes the same checks as the writer's.
 
+After step 1 a model that can see images looks at the rendered page images (OM-07 "B6", IMG-02), IMAGES_PER_CALL at a
+time: overlapping, cut-off or unreadable elements, poor or irrelevant images, empty areas, colours off the brand.
+Its findings are Major or Minor visual findings, waived like the others; they are never "corrected" by rewriting the
+text. Without an approved vision model, or when the AI cannot run, the image review is skipped and the editor's
+status says so (editor_state()['images']); approval is not held up by it.
+
 When the AI review cannot run (rate limit, budget, set-up), the version still gets its code checks and a Major finding
 says which pages the review did not read, so nothing reaches a buyer unreviewed without the broker's say. Findings of
 the editor are marked with category CATEGORY; a page's problem and its suggested fix are one message.
@@ -30,7 +36,7 @@ from django.utils import timezone
 
 from dealhack.services.jobs import create_job
 from dealhack.tasks import enqueue, handler
-from operations.ai import AiBlocked, AiRejected, ai_complete, extract_json
+from operations.ai import AiBlocked, AiRejected, ai_complete, extract_json, vision_available
 from operations.models import Job
 
 from .blocks import block_lines
@@ -44,6 +50,8 @@ KIND = 'cim_editor_review'
 FIX_KIND = 'cim_editor_fix'
 MAX_ROUNDS = 2  # automatic correction rounds from one save
 REVIEW_CHUNK = 3  # prose pages per AI review call, so each request stays small (free-plan token limits)
+IMAGE_KIND = 'cim_image_review'
+IMAGES_PER_CALL = 3  # page images per AI call (Groq's vision models take at most 3)
 CATEGORY = 'Principal Editor'
 APPENDIX = 'Appendix'
 POINTS = 72
@@ -78,6 +86,18 @@ REVIEW_SYSTEM = (
     'at most 8 words of the page) and "fix" (exactly what to change, without new facts). A page with no problem gets '
     'no finding. Return ONLY JSON: {"findings": [{"page": n, "severity": "major", "problem": "...", "fix": "..."}]}.'
 )
+IMAGE_SYSTEM = (
+    'You are the Principal Editor of an investment bank. You look at rendered slides of a Confidential Information '
+    'Memorandum (CIM) before it goes to buyers, one image per page, in the order listed. Report only real problems a '
+    'careful banker would fix: elements that overlap, are cut off or cannot be read; pictures that are blurred, '
+    'distorted, badly cropped or unrelated to the page; large empty areas; colours that clash with the rest of the '
+    'deck. Do not judge the wording. Give at most one finding per page: "page", "severity" ("major" when the page is '
+    'not presentable to a buyer, "minor" otherwise), "problem" (one sentence of at most 25 words) and "fix" (what to '
+    'change). A page with no problem gets no finding. Return ONLY JSON: '
+    '{"findings": [{"page": n, "severity": "major", "problem": "...", "fix": "..."}]}.'
+)
+NO_VISION = 'Image review not run: no approved vision model. The page images had the automatic layout checks only.'
+
 FIX_SYSTEM = (
     'You are the Principal Editor of a Confidential Information Memorandum (CIM). Apply each fix to its page and '
     'change nothing else. Never add facts, figures, names or claims; delete the words a fix names when it says so, '
@@ -442,6 +462,65 @@ def ai_findings(deal, job, pages, prose):
     return findings, skipped
 
 
+def _page_images(cim):
+    """[(page number, title, PNG bytes)] of the version's rendered pages."""
+    from deals.models import StoredFile
+    from deals.storage import file_path
+
+    ids = {page.get('render_file_id') for page in cim.pages if page.get('render_file_id')}
+    files = {str(f.id): f for f in StoredFile.objects.filter(id__in=ids)}
+    found = []
+    for number, page in enumerate(cim.pages, start=1):
+        stored = files.get(page.get('render_file_id') or '')
+        if stored is not None:
+            found.append((number, page.get('title') or 'untitled', file_path(stored).read_bytes()))
+    return found
+
+
+def image_findings(deal, job, cim):
+    """(findings, {state, note}) of the AI's look at the rendered page images. state: off (no rendered pages), done,
+    partial (some replies could not be used) or skipped (no vision model, or the AI could not run)."""
+    if not any(page.get('render_file_id') for page in cim.pages):
+        return [], {'state': 'off', 'note': ''}
+    if not vision_available(IMAGE_KIND):
+        return [], {'state': 'skipped', 'note': NO_VISION}
+    pages = _page_images(cim)
+    chunks = [pages[i:i + IMAGES_PER_CALL] for i in range(0, len(pages), IMAGES_PER_CALL)]
+    findings, unread, reasons = [], [], []
+    for done, chunk in enumerate(chunks):
+        _progress(job, step='images', done=done, total=len(chunks))
+        titles = {number: title for number, title, _image in chunk}
+        prompt = 'The images, in order, are these pages:\n' + '\n'.join(f'Page {n}: {t}' for n, t in titles.items())
+        try:
+            text = ai_complete(IMAGE_KIND, prompt, system=IMAGE_SYSTEM, deal=deal, job=job, agent='editor',
+                               confidential=True, images=[image for _n, _t, image in chunk],
+                               validate=lambda reply, allowed=set(titles): review_problem(reply, allowed))
+        except AiRejected as exc:  # this chunk's replies could not be used: the others are still looked at
+            unread += list(titles)
+            reasons.append(f'its replies could not be used ({_reason(exc)})')
+            continue
+        except AiBlocked as exc:  # the AI cannot run now: the remaining pages are not looked at
+            if not done:
+                return [], {'state': 'skipped', 'note': f'Image review not run: the AI could not look at the images '
+                                                         f'({_reason(exc)}).'}
+            unread += [number for rest in chunks[done:] for number, _title, _image in rest]
+            reasons.append(f'the AI could not run ({_reason(exc)})')
+            break
+        by_page = {}
+        for entry in extract_json(text)['findings']:
+            by_page.setdefault(entry['page'], []).append(entry)
+        for number, entries in sorted(by_page.items()):
+            severity = 'major' if any(e['severity'] == 'major' for e in entries) else 'minor'
+            problem = _clip(' '.join(' '.join(e['problem'].split()) for e in entries), PROBLEM_CHARS)
+            findings.append(_finding(severity, 'visual', number, f'Page {number} ({titles[number]}): {problem}',
+                                     fix=' '.join(' '.join(e['fix'].split()) for e in entries)))
+    if unread:
+        listed = ', '.join(str(n) for n in sorted(unread))
+        return findings, {'state': 'partial', 'note': f'Image review incomplete: page{"s" if len(unread) > 1 else ""} '
+                                                      f'{listed} not looked at; {"; ".join(dict.fromkeys(reasons))}.'}
+    return findings, {'state': 'done', 'note': ''}
+
+
 def _clip(text, limit):
     """At most `limit` characters, cut at a word, with "…" when shortened."""
     if len(text) <= limit:
@@ -631,6 +710,9 @@ def review(job):
         except Exception as exc:  # noqa: BLE001 - an unreadable PDF is a finding, not a stuck version
             findings.append(_finding('major', 'visual', None, f'The Principal Editor could not read the rendered PDF '
                                                                f'({type(exc).__name__}). Check the slides yourself.'))
+    pictured, images = image_findings(deal, job, cim)
+    findings += pictured
+    _progress(job, images=images)
     findings += figure_findings(deal, cim.pages)
     prose = prose_pages(cim.pages)
     found, skipped = ai_findings(deal, job, cim.pages, prose) if prose else ([], {})
@@ -684,5 +766,6 @@ def editor_state(deal):
             'total': checkpoint.get('total', 0), 'round': round_, 'maxRounds': MAX_ROUNDS,
             'version': cim.number if cim else None, 'counts': _counts(cim) if cim else {'critical': 0, 'major': 0, 'minor': 0},
             'message': (job.error or '') if job else '',
+            'images': checkpoint.get('images') or {'state': 'off', 'note': ''},
             'startedAt': job.created_at.isoformat() if job else None,
             'finishedAt': job.finished_at.isoformat() if job and job.finished_at else None}

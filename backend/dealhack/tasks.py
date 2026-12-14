@@ -21,7 +21,8 @@ RECOVER_LIMIT = 10
 HANDLERS = {}
 # Kinds too slow to run inside a web request (seconds to minutes: rendering, AI calls that wait out rate limits).
 SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring', 'cim_write', 'cim_autodraft', 'cim_editor_review',
-              'listing_write'}
+              'listing_write', 'interview_review',
+              'unsplash_download'}  # never holds up "Use this photo" while Unsplash answers (D52)
 
 
 class JobBlocked(Exception):
@@ -156,6 +157,6 @@ def run_job(self, job_id):
 
 def register_handlers():
     """Import modules that register handlers (called from AppConfig.ready)."""
-    from collateral import cim, editor, listing_writer, writer  # noqa: F401
-    from interviews import prefill, tailoring  # noqa: F401
+    from collateral import cim, editor, listing_writer, stock, writer  # noqa: F401
+    from interviews import editorial, prefill, tailoring  # noqa: F401
     from operations import email  # noqa: F401

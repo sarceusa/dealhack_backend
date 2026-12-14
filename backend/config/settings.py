@@ -34,9 +34,9 @@ STATIC_URL='/static/'; STATIC_ROOT=BASE_DIR/'staticfiles'
 PRIVATE_MEDIA_ROOT=Path(os.environ.get('PRIVATE_MEDIA_ROOT',str(BASE_DIR/'private_media')))
 DEFAULT_AUTO_FIELD='django.db.models.BigAutoField'
 SESSION_COOKIE_HTTPONLY=True; SESSION_COOKIE_SAMESITE='Lax'
-CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE='Lax'
 SECURE_SSL_REDIRECT=os.environ.get('DJANGO_SECURE_SSL_REDIRECT')=='1'
+SECURE_REDIRECT_EXEMPT=[r'^healthz/$']  # the platform's health check calls it over plain HTTP
 SESSION_COOKIE_SECURE=not DEBUG
 CSRF_COOKIE_SECURE=not DEBUG
 SECURE_HSTS_SECONDS=31536000 if not DEBUG else 0
@@ -86,6 +86,10 @@ MFA_ENCRYPTION_KEY=os.environ.get('MFA_ENCRYPTION_KEY','')
 if not MFA_ENCRYPTION_KEY and not DEBUG and 'test' not in _sys.argv:
     raise RuntimeError('Production requires MFA_ENCRYPTION_KEY')
 MFA_ISSUER=os.environ.get('MFA_ISSUER','DealHack')
+# Free stock photos (Unsplash, D52). The access key stays on the server; UNSPLASH_APP_NAME is the app's name on
+# Unsplash, sent as utm_source on links back to Unsplash.
+UNSPLASH_ACCESS_KEY=os.environ.get('UNSPLASH_ACCESS_KEY','').strip()
+UNSPLASH_APP_NAME=os.environ.get('UNSPLASH_APP_NAME','dealhack').strip() or 'dealhack'
 # Roles that must enrol in MFA before using the app (client decision pending): e.g. "owner,admin".
 MFA_REQUIRED_ROLES=[x.strip() for x in os.environ.get('MFA_REQUIRED_ROLES','').split(',') if x.strip()]
 

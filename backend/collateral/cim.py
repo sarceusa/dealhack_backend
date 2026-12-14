@@ -42,6 +42,37 @@ def classify_correction(text):
     return next((name for name, pattern in CORRECTION_CATEGORIES if pattern.search(text or '')), 'Writing style')
 
 
+# OWN-03: who a correction applies to. The broker can change the suggestion in the revision box.
+SCOPES = [('company', 'This company only'), ('industry', 'This industry'), ('brand', 'This brand'),
+          ('platform', 'Every CIM (platform)')]
+SCOPE_VALUES = [value for value, _ in SCOPES]
+FIGURE_RE = re.compile(r'\$\s?\d|\d\s?%|\b(?:19|20)\d{2}\b|\b\d[\d,.]*\s?(?:k|m|mm|million|thousand)\b', re.I)
+INDUSTRY_RE = re.compile(r'\b(?:industry|industries|sector|niche|vertical)\b', re.I)
+BRAND_RE = re.compile(r'\b(?:brand(?:ing|ed)?|logo|colou?rs?|fonts?|typefaces?|templates?|house style|letterhead|'
+                      r'cover page)\b', re.I)
+PLATFORM_RE = re.compile(r'\b(?:always|never|from now on|in future|every (?:cim|deal|listing|time|document)|'
+                         r'(?:all|any) (?:cims?|deals?|listings?|documents?))\b', re.I)
+
+
+def classify_scope(text, deal):
+    """Suggested scope of a correction, without AI: the deal's own names or figures -> company; its industry or
+    industry wording -> industry; brand styling -> brand; "always / never / every CIM" -> platform; else company."""
+    from .listing_rules import _leaks
+
+    text = text or ''
+    if _leaks(deal, text) or FIGURE_RE.search(text):
+        return 'company'
+    industry = (deal.industry or '').strip()
+    if INDUSTRY_RE.search(text) or (industry and industry.lower() != 'other' and re.search(
+            r'(?<![\w])' + re.escape(industry) + r'(?![\w])', text, re.I)):
+        return 'industry'
+    if BRAND_RE.search(text):
+        return 'brand'
+    if PLATFORM_RE.search(text):
+        return 'platform'
+    return 'company'
+
+
 PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 OPEN_STATES = (CimVersion.Status.QUEUED, CimVersion.Status.GENERATING, CimVersion.Status.QA,
                CimVersion.Status.READY, CimVersion.Status.FAILED)
@@ -265,16 +296,20 @@ def _page_in_text(instruction, count):
 
 
 @transaction.atomic
-def request_revision(deal, instruction, user, category=None, page=None, infer_page=False):
+def request_revision(deal, instruction, user, category=None, page=None, infer_page=False, scope=None):
     """Queue a revision. `page` (1-based) limits it to that page; without it the whole CIM is in scope and the
     editor picks the pages the instruction affects. `infer_page` (callers that send no page field) takes the
-    page from "page N" in the instruction, as before."""
+    page from "page N" in the instruction, as before. `scope` (company, industry, brand, platform) is the broker's
+    choice; without it classify_scope suggests one."""
     instruction = (instruction or '').strip()
     if len(instruction) < 5:
         raise CimError('Describe the change in a few words')
     if category and category not in CATEGORY_NAMES:
         raise CimError(f'category must be one of: {", ".join(CATEGORY_NAMES)}')
+    if scope and scope not in SCOPE_VALUES:
+        raise CimError(f'scope must be one of: {", ".join(SCOPE_VALUES)}')
     category = category or classify_correction(instruction)
+    scope = scope or classify_scope(instruction, deal)
     cim = latest(deal)
     if cim is None:
         raise CimError('Save CIM pages before requesting revisions', status=409)
@@ -283,7 +318,7 @@ def request_revision(deal, instruction, user, category=None, page=None, infer_pa
     if page is None and infer_page:
         page = _page_in_text(instruction, len(cim.pages))
     item = ReviewItem.objects.create(deal=deal, cim=cim, kind=ReviewItem.Kind.REVISION, message=instruction[:4000],
-                                     page_number=page, created_by=user, category=category)
+                                     page_number=page, created_by=user, category=category, scope=scope)
     job, _ = create_job(kind='cim_revision', idempotency_key=f'cim-revision:{item.id}', deal=deal)
     job.checkpoint = {'review_item_id': str(item.id)}
     job.save(update_fields=['checkpoint', 'updated_at'])

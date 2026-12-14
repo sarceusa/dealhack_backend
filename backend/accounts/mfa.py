@@ -3,6 +3,7 @@ import base64
 import hashlib
 
 import pyotp
+import segno
 from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 
@@ -30,6 +31,11 @@ def start_setup(user):
     user.mfa_enabled = False
     user.save(update_fields=['mfa_secret_encrypted', 'mfa_enabled', 'updated_at'])
     return secret, pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name=settings.MFA_ISSUER)
+
+
+def qr_data_uri(url):
+    """A scannable QR code of the otpauth:// URL, drawn on the server (the key never goes to a third party)."""
+    return segno.make(url, error='m').svg_data_uri(scale=5, border=2)
 
 
 def verify(user, code):

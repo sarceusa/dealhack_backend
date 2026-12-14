@@ -21,7 +21,8 @@ class Command(BaseCommand):
             return
         if not settings.GROQ_API_KEY:
             raise CommandError('GROQ_API_KEY is not set.')
-        row = AiModel.objects.filter(provider='groq', is_active=True).first()
+        rows = AiModel.objects.filter(provider='groq', is_active=True).order_by('created_at')
+        row = rows.filter(supports_images=False).first()  # the text model; a vision row is only listed
         if row is None:
             raise CommandError('There is no active Groq model row (run manage.py migrate).')
         name = settings.GROQ_MODEL or row.name
@@ -31,6 +32,8 @@ class Command(BaseCommand):
             raise CommandError(f'Could not list Groq models: {exc}')
         self.stdout.write(f'Models available to this key: {", ".join(available) or "none"}')
         self.stdout.write(f'Configured model: {name} ({"available" if name in available else "NOT available"})')
+        for vision in rows.filter(supports_images=True):  # the Principal Editor's image review (OM-07, IMG-02)
+            self.stdout.write(f'Vision model: {vision.name} ({"available" if vision.name in available else "NOT available"})')
         try:
             text, tokens_in, tokens_out = OpenAICompatibleProvider().complete(
                 row, 'Reply with JSON only.', 'Return the JSON object {"ok": true}.', 'ai_check')
