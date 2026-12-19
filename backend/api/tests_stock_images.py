@@ -119,7 +119,7 @@ class StockClientTest(ApiTestBase):
         self.assertEqual(photo['photoUrl'], 'https://unsplash.com/photos/abc123?utm_source=dealhack&utm_medium=referral')
         request = fake.calls[0]
         params = urllib.parse.parse_qs(urllib.parse.urlparse(request.full_url).query)
-        self.assertEqual(params['orientation'], ['squarish'])
+        self.assertEqual(params['orientation'], ['landscape'])  # the cover photo fills the 16:9 slide (D79)
         self.assertEqual(params['content_filter'], ['high'])
         self.assertEqual(params['per_page'], ['24'])
         self.assertEqual(request.get_header('Authorization'), 'Client-ID test-key')

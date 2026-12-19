@@ -79,3 +79,15 @@ Adapters waiting for client credentials: SMTP/email provider (`EMAIL_*`), AI pro
 
 ### Browser end-to-end test
 `e2e/run.py` creates a throwaway database, seeds fictional accounts, starts the backend (mock AI, emails saved as files) and the app, runs `e2e/flow.mjs` in headless Chrome through the whole flow (Steps 1–6) and checks the saved emails. See `e2e/README.md`.
+
+## Assistants, agents and governance (D62–D68)
+
+| Area | Module | What it does |
+|---|---|---|
+| Job progress | `operations/progress.py`, `components/WorkStatus.jsx` | A deal's work from each job's own checkpoint; blockers in plain words; `GET deals/<id>/progress`. |
+| Deal chat | `operations/chat.py`, `api/chat_views.py`, `pages/DealChat.jsx` | Answers from the deal's own sources with citations; change requests become suggestions for the CIM revision step. |
+| Voice notes | `operations/voice.py`, `api/voice_views.py`, `pages/VoiceNotes.jsx` | Private recordings, transcription job (OpenAI Whisper), editable transcripts that feed chat and interviews. |
+| Monthly report and benchmarks | `operations/reports.py`, `api/report_views.py`, `pages/Reports.jsx` | Cost per accepted output, escalation, defects, time to acceptance, development usage apart; model scores beside measured outcomes. |
+| Brand marketing | `collateral/listing_rules.brand_marketing` | Per-brand seller-financing phrase, SBA policy, banned phrases, closing sentence; checked and given to the writer. |
+| Launch gate | `operations/launch_gate.py` | Automatic checks plus independent sign-offs before "Declare live". |
+| QA and developer agents | `operations/qa_agent.py`, `operations/health.py`, `.github/workflows/deploy.yml` | Daily and post-deploy QA runs, incidents, proposed fixes for the owner, deployment and rollback through GitHub Actions. |

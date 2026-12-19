@@ -21,7 +21,7 @@ class MfaTest(ApiTestBase):
         self.assertTrue(setup.json()['otpauthUrl'].startswith('otpauth://totp/'))
         self.assertTrue(setup.json()['qr'].startswith('data:image/svg+xml'))  # scannable QR of the same key
         user = User.objects.get(email='broker@example.com')
-        self.assertNotIn(secret, user.mfa_secret_encrypted)  # stored encrypted
+        self.assertNotIn(secret, user.mfa_pending_secret_encrypted)  # stored encrypted (active once a code is entered)
         self.assertEqual(self.send('post', '/api/auth/mfa/enable', {'code': '000000'}).status_code, 400)
         enabled = self.send('post', '/api/auth/mfa/enable', {'code': pyotp.TOTP(secret).now()})
         self.assertEqual(enabled.status_code, 200)
@@ -48,3 +48,17 @@ class MfaTest(ApiTestBase):
         response = self.send('post', '/api/auth/login', {'email': 'broker@example.com', 'password': 'wrong'})
         self.assertEqual(response.status_code, 401)
         self.assertNotIn('mfaRequired', response.json())
+
+    def test_restarting_setup_while_on_needs_a_current_code(self):
+        self.sign_in()
+        secret = self.send('post', '/api/auth/mfa/setup').json()['secret']
+        self.send('post', '/api/auth/mfa/enable', {'code': pyotp.TOTP(secret).now()})
+        before = User.objects.get(email='broker@example.com').mfa_secret_encrypted
+        refused = self.send('post', '/api/auth/mfa/setup', {})
+        self.assertEqual(refused.status_code, 400)
+        self.assertEqual(self.send('post', '/api/auth/mfa/setup', {'code': '000000'}).status_code, 400)
+        user = User.objects.get(email='broker@example.com')
+        self.assertEqual((user.mfa_enabled, user.mfa_secret_encrypted), (True, before))  # a stolen session cannot swap the key
+        again = self.send('post', '/api/auth/mfa/setup', {'code': pyotp.TOTP(secret).now()})
+        self.assertEqual(again.status_code, 200)
+        self.assertNotEqual(again.json()['secret'], secret)

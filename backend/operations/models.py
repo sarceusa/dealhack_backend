@@ -59,7 +59,7 @@ class AiModel(BaseModel):
     policy_url = models.CharField(max_length=1000, null=True, blank=True)
     is_active = models.BooleanField(default=True)
     # OM-07 / IMG-02: the model accepts images (the Principal Editor's look at the rendered CIM pages). Only such rows
-    # are sent images; GROQ_MODEL never renames them.
+    # are sent images.
     supports_images = models.BooleanField(default=False)
     # Prices per million tokens (verify live pricing before activating a model) and measured task scores 0..1.
     input_usd_per_mtok = models.DecimalField(max_digits=10, decimal_places=4, default=0)
@@ -155,6 +155,10 @@ class ChatMessage(BaseModel):
     content = models.TextField()
     audio_file = models.ForeignKey('deals.StoredFile', on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     cited_files = models.JSONField(default=list, blank=True)
+    # Deal chat (D63): a change the assistant suggests sending, {'target': 'cim'|'listing', 'instruction': ...}.
+    suggestion = models.JSONField(default=dict, blank=True)
+    # Deal chat (D63): a change the assistant suggests sending, {'target': 'cim'|'listing', 'instruction': ...}.
+    suggestion = models.JSONField(default=dict, blank=True)
 
     class Meta:
         db_table = 'operations_chat_message'
@@ -283,3 +287,66 @@ class OwnerDecision(BaseModel):
 
     def __str__(self):
         return self.code
+
+
+class LaunchGate(BaseModel):
+    """TST-04 (D67): the single launch-readiness record: the independent sign-offs and the live declaration."""
+    signoffs = models.JSONField(default=dict, blank=True)  # key -> {by, at, note}
+    declared_at = models.DateTimeField(null=True, blank=True)
+    declared_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'operations_launch_gate'
+        db_table_comment = 'Launch exit gate: sign-offs and the live declaration (one row).'
+
+
+class QaRun(BaseModel):
+    """OPS-04 (D68): one run of the supervisor/QA checks: daily, after a deployment, or started by the owner."""
+    trigger = models.CharField(max_length=20)  # daily | deploy | manual
+    state = models.CharField(max_length=10)    # ok | warn | error
+    checks = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        db_table = 'operations_qa_run'
+        db_table_comment = 'Supervisor/QA check runs.'
+
+
+class Incident(BaseModel):
+    """OPS-03 (D68): failures with the same job kind and error signature, grouped; the developer agent diagnoses it once."""
+    signature = models.CharField(max_length=40, unique=True)
+    kind = models.CharField(max_length=60)
+    title = models.CharField(max_length=200)
+    sample_error = models.TextField()
+    occurrences = models.IntegerField(default=0)
+    job_ids = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=20, default='open')  # open | proposed | resolved
+    proposal = models.ForeignKey(ChangeProposal, on_delete=models.SET_NULL, null=True, blank=True, related_name='incidents')
+    diagnosed_at = models.DateTimeField(null=True, blank=True)
+    last_seen = models.DateTimeField(null=True, blank=True)
+    note = models.CharField(max_length=300, null=True, blank=True)
+
+    class Meta:
+        db_table = 'operations_incident'
+        db_table_comment = 'Grouped recurring failures and their proposed fix.'
+
+
+class CallServiceSettings(BaseModel):
+    """The company's call services (D83), set up once by the owner in the owner console: Zoom's Server-to-Server app
+    and the Google and Microsoft OAuth apps brokers connect through. Secrets are encrypted and never sent back. One
+    row; the server's .env values are used where a field is empty."""
+
+    zoom_account_id = models.CharField(max_length=200, blank=True, default='')
+    zoom_client_id = models.CharField(max_length=200, blank=True, default='')
+    zoom_client_secret_encrypted = models.TextField(blank=True, default='')
+    google_client_id = models.CharField(max_length=300, blank=True, default='')
+    google_client_secret_encrypted = models.TextField(blank=True, default='')
+    ms_client_id = models.CharField(max_length=200, blank=True, default='')
+    ms_client_secret_encrypted = models.TextField(blank=True, default='')
+    ms_tenant = models.CharField(max_length=200, blank=True, default='')
+    # The last Test of each service ({service: {ok, message, at}}), cleared when its values change.
+    tests = models.JSONField(default=dict, blank=True)
+    updated_by = models.ForeignKey(USER, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        db_table = 'operations_call_service_settings'
+        db_table_comment = "The company's Zoom, Google and Microsoft app settings for meetings a booking makes."

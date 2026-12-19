@@ -51,12 +51,12 @@ FIX_KIND = 'cim_editor_fix'
 MAX_ROUNDS = 2  # automatic correction rounds from one save
 REVIEW_CHUNK = 3  # prose pages per AI review call, so each request stays small (free-plan token limits)
 IMAGE_KIND = 'cim_image_review'
-IMAGES_PER_CALL = 3  # page images per AI call (Groq's vision models take at most 3)
+IMAGES_PER_CALL = 3  # page images per AI call (keeps each request small)
 CATEGORY = 'Principal Editor'
 APPENDIX = 'Appendix'
 POINTS = 72
-TEXT_ROLES = ('text', 'qa', 'tile')
-SOLID_ROLES = ('table', 'chart', 'picture', 'tile', 'logo')
+TEXT_ROLES = ('text', 'qa', 'tile', 'point')
+SOLID_ROLES = ('point', 'table', 'chart', 'picture', 'tile', 'logo')
 PROSE_LAYOUTS = ('', 'text', 'text-image')
 MAX_FINDINGS_PER_PAGE = 4  # in one reply; a page's findings are then shown as one
 PROBLEM_CHARS = 200  # the problem shown on the QA card (the fixes are kept whole for the correction)
@@ -80,7 +80,9 @@ REVIEW_SYSTEM = (
     'demand");\n'
     '- a figure, name or date that differs from the facts;\n'
     '- internal or placeholder wording, first person, questions, hype words;\n'
-    '- repetition, unclear or ungrammatical sentences, a headline the page text does not bear out.\n'
+    '- repetition, unclear or ungrammatical sentences, a headline the page text does not bear out;\n'
+    '- below investment-bank standard: vague superlatives or filler, a highlight or growth point with no figure where '
+    'the facts give one, units or tense used inconsistently, a market claim on a page without its sources line.\n'
     'Give at most one finding per page, covering all its problems: "page", "severity" ("major" when a buyer could be '
     'misled or the page is not presentable, "minor" for style), "problem" (one sentence of at most 25 words, quoting '
     'at most 8 words of the page) and "fix" (exactly what to change, without new facts). A page with no problem gets '
@@ -418,7 +420,8 @@ def _facts(deal, pages, prose):
 def _review_request(deal, chunk, facts, figures, research, company):
     payload = {'company': company, 'pages': [
         {'page': n, 'title': p.get('title', ''), 'headline': p.get('headline', ''), 'body': p.get('body', ''),
-         'facts': facts.get(n, [])} for n, p in chunk]}
+         'facts': facts.get(n, []), **({'snapshot': p['snapshot']} if p.get('snapshot') else {}),
+         **({'sources': p['sources_note']} if p.get('sources_note') else {})} for n, p in chunk]}
     if figures:
         payload['figures'] = figures
     if research:
@@ -640,6 +643,10 @@ def _correct(deal, job, cim, findings, round_):
         if body == (page.get('body') or '') and headline == (page.get('headline') or ''):
             continue
         page['body'] = body
+        if page.get('points'):  # a numbered points page keeps its points in step with the corrected text
+            from .writer import points_from_body
+
+            page['points'] = points_from_body(body) or page['points']
         if page.get('headline'):
             page['headline'] = headline
         changed.append(number)
@@ -730,7 +737,18 @@ def review(job):
         if current.status == CimVersion.Status.QA:
             current.status = CimVersion.Status.READY
             current.save(update_fields=['status', 'updated_at'])
+            _tell_ready(current)
     return {**result, 'counts': _counts(cim)}
+
+
+def _tell_ready(cim):
+    """An audit event when a version is ready for the broker; operations.notifications tells the broker in the app."""
+    from operations.models import AuditEvent
+
+    deal = cim.deal
+    AuditEvent.objects.create(actor=None, organization=deal.organization, deal=deal, action='cim.ready_for_review',
+                              object_type='cim', object_id=str(cim.id),
+                              data={'version': cim.number, 'counts': _counts(cim)})
 
 
 def start(cim, round_=0):

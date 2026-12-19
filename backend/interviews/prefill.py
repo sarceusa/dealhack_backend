@@ -409,6 +409,7 @@ def draft_suggestions(job):
     except AiBlocked as exc:
         new_version(interview, result)
         _progress(job, step='blocked', **result, message=' '.join(notes))
+        _tell(interview, 'interview.ai_stopped', {**result, 'reason': str(exc)[:300]})
         raise JobBlocked(str(exc))
     except Exception:  # unexpected: still make the version, so the editor shows (and keeps) what was saved
         try:
@@ -418,7 +419,17 @@ def draft_suggestions(job):
         raise
     new_version(interview, result)
     review_after(interview)
+    _tell(interview, 'interview.ai_ready', result)
     return {**job.checkpoint, **result, 'step': 'done', 'message': ' '.join(notes + [summary(result)])}
+
+
+def _tell(interview, action, data):
+    """An audit event for the end of a run; operations.notifications tells the deal's broker in the app."""
+    from operations.models import AuditEvent
+
+    deal = interview.deal
+    AuditEvent.objects.create(actor=None, organization=deal.organization, deal=deal, action=action,
+                              object_type='interview', object_id=str(interview.id), data=data)
 
 
 def review_after(interview):

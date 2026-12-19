@@ -12,7 +12,7 @@ from collateral.blocks import BlockError, clean_page
 from collateral.models import CimVersion
 from dealhack.tasks import SLOW_KINDS
 from deals.models import Deal, ResearchItem
-from operations.ai import AiBlocked, MockProvider, OpenAICompatibleProvider
+from operations.ai import AiBlocked, MockProvider, OpenAIProvider
 from operations.models import AiCall, Job
 
 from .tests_cim import fake_renders
@@ -104,6 +104,48 @@ class ReplyCheckTest(OutlineTestBase):
         self.assertEqual(parsed['body'], 'A two-year warranty. About 38% of revenue.\n\n• Non-stop support')
 
 
+class StructuredReplyTest(OutlineTestBase):
+    """Investment-bank pages (D79): numbered points on the highlights and growth pages, the Executive Summary's
+    snapshot rows, both checked like the text."""
+
+    POINTS = [{'title': 'Repeat customers', 'text': 'Founded in 2016 as an online store with a loyal base.'},
+              {'title': 'Healthy margins', 'text': 'Gross margin (2025) was 58.3%.'},
+              {'title': 'Room to grow', 'text': 'Revenue (2025) reached $1.2M with SDE of $350K.'}]
+
+    def points_reply(self, points=None, headline='Three reasons to own the business'):
+        return json.dumps({'headline': headline, 'paragraphs': [], 'points': self.POINTS if points is None else points,
+                           'sources': []})
+
+    def test_a_points_reply_becomes_numbered_points(self):
+        self.assertIsNone(writer.reply_problem(self.points_reply(), MATERIAL, points=True))
+        parsed = writer.parse_reply(self.points_reply(), points=True)
+        self.assertEqual(parsed['points'], self.POINTS)
+        self.assertEqual(parsed['body'].split('\n')[0], '• Repeat customers: Founded in 2016 as an online store with a loyal base.')
+
+    def test_points_are_checked_like_text(self):
+        bad = [*self.POINTS[:2], {'title': 'Fast growth', 'text': 'Revenue doubled to $2.5M.'}]
+        self.assertIn('$2.5M', writer.reply_problem(self.points_reply(bad), MATERIAL, points=True))
+        self.assertIn('three to six', writer.reply_problem(self.points_reply(self.POINTS[:2]), MATERIAL, points=True))
+        long = [*self.POINTS[:2], {'title': 'Room to grow', 'text': ' '.join(['Outdoor gear sells well online.'] * 40)}]
+        self.assertIn('too long', writer.reply_problem(self.points_reply(long), MATERIAL, points=True))
+        internal = [*self.POINTS[:2], {'title': 'Seller confirmed', 'text': 'The seller confirmed this answer.'}]
+        self.assertIn('internal', writer.reply_problem(self.points_reply(internal), MATERIAL, points=True))
+
+    def test_snapshot_rows_are_short_facts_from_the_inputs(self):
+        good = json.dumps({'headline': 'An online outdoor retailer', 'paragraphs': ['Sells outdoor gear online.'],
+                           'snapshot': [{'label': 'Founded', 'value': '2016'}, {'label': 'Model', 'value': 'Online store'}]})
+        self.assertIsNone(writer.reply_problem(good, MATERIAL, snapshot=True))
+        self.assertEqual(writer.parse_reply(good)['snapshot'], [['Founded', '2016'], ['Model', 'Online store']])
+        invented = json.dumps({'headline': 'An online outdoor retailer', 'paragraphs': ['Sells outdoor gear online.'],
+                               'snapshot': [{'label': 'Employees', 'value': '14'}]})
+        self.assertIn('14', writer.reply_problem(invented, MATERIAL, snapshot=True))
+
+    def test_the_instructions_ask_for_an_investment_bank_page(self):
+        for words in ('presents', '"points"', '"snapshot"', 'three to six', 'past tense', 'missing, unknown or unspecified',
+                      'page.focus'):
+            self.assertIn(words, writer.SYSTEM)
+
+
 class PageFieldsTest(OutlineTestBase):
     def test_a_page_keeps_its_headline_and_the_research_it_cites(self):
         item = '5b1c1f9e-1b5e-4c5a-9a55-3d1f7a2e9c01'
@@ -142,7 +184,10 @@ class WriterTest(WriterTestBase):
         for key in NARRATIVE:
             with self.subTest(key=key):
                 self.assertTrue(pages[key]['headline'], pages[key])
-                self.assertNotIn('•', pages[key]['body'])  # prose, not "• question: answer" lines
+                if key in writer.POINT_PAGES:  # numbered points (D79), shown as cards
+                    self.assertGreaterEqual(len(pages[key]['points']), 3)
+                else:
+                    self.assertNotIn('•', pages[key]['body'])  # prose, not "• question: answer" lines
         self.assertIn('Founded in 2016 as an online store', pages['business-overview']['body'])
         for key in ('financial-summary', 'profit-and-loss', 'deal-summary', 'qa-about-the-business'):
             self.assertFalse(pages[key].get('headline'), key)  # figures and the appendix are not written by the AI
@@ -184,6 +229,38 @@ class WriterTest(WriterTestBase):
         self.assertIn('Camping participation keeps rising.', pages['customers-market']['body'])
         self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
 
+    def test_growth_is_numbered_points_and_the_summary_opens_with_the_brand_and_its_snapshot(self):
+        self.make_ready()
+        seen, patch = self.capture()
+        with patch:
+            cim = self.draft()
+        prompts = {json.loads(p.split('\n', 1)[1])['page']['title']: json.loads(p.split('\n', 1)[1]) for t, p in seen
+                   if t == 'cim_write'}
+        self.assertEqual(prompts['Growth Opportunities']['page']['format'], 'points')
+        self.assertEqual(prompts['Executive Summary']['presenter'], self.deal_row_now().organization.name)
+        stored = {p.get('key'): p for p in CimVersion.objects.get(number=1).pages}
+        self.assertGreaterEqual(len(stored['growth-opportunities']['points']), 1)
+        snapshot = dict(map(tuple, stored['executive-summary']['snapshot']))
+        values = [value for _, value in stored['executive-summary']['snapshot']]
+        self.assertEqual(len(values), len(set(values)))  # no fact twice under two labels
+        self.assertEqual(snapshot['Asking price'], '$1,500,000')
+        self.assertIn('$1.2M', snapshot.values())  # the key figures come from the approved review, by code
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+
+    def test_verified_market_research_gets_its_own_page_with_its_sources(self):
+        self.make_ready()
+        deal = self.deal_row_now()
+        for statement, url in (('The US camping gear market is growing.', 'https://www.example-research.test/camping'),
+                               ('Online sales of outdoor gear keep rising.', 'https://stats.example.gov/outdoor')):
+            ResearchItem.objects.create(deal=deal, topic='market', statement=statement, source_url=url,
+                                        verified_at=timezone.now(), verified_by=self.broker)
+        cim = self.draft()
+        stored = {p.get('key'): p for p in CimVersion.objects.get(number=1).pages}
+        page = stored['industry-market']
+        self.assertEqual((page['title'], page['section']), ('Industry & Market', 'Company Overview'))
+        self.assertEqual(page['sources_note'], 'Sources: example-research.test; stats.example.gov')
+        self.assertEqual(self.pages(cim)['industry-market']['sourcesNote'], page['sources_note'])
+
     def test_the_headline_is_drawn_under_the_title(self):
         self.make_ready()
         cim = self.draft()
@@ -201,7 +278,8 @@ class WriterTest(WriterTestBase):
     def test_headline_and_citations_survive_an_unchanged_save_and_a_revision(self):
         self.make_ready()
         cim = self.draft()
-        sent = [{k: p[k] for k in ('title', 'body', 'key', 'section', 'layout', 'blocks', 'headline', 'researchItemIds')
+        sent = [{k: p[k] for k in ('title', 'body', 'key', 'section', 'layout', 'blocks', 'headline', 'researchItemIds',
+                                   'points', 'snapshot', 'sourcesNote')
                  if p.get(k)} for p in cim['pages']]
         with fake_renders():
             same = self.send('patch', f'{self.url}/cim', {'pages': sent})
@@ -244,7 +322,7 @@ class WriterFallbackTest(WriterTestBase):
 
     def test_when_the_ai_cannot_run_the_draft_is_saved_with_one_finding(self):
         self.make_ready()
-        blocked = AiBlocked("The free AI plan's rate limit was reached. Try again in a few minutes.")
+        blocked = AiBlocked("OpenAI's rate limit was reached. Try again in a few minutes.")
         with mock.patch('collateral.writer.ai_complete', side_effect=blocked):
             cim = self.draft()
         pages = self.pages(cim)
@@ -261,7 +339,7 @@ class WriterFallbackTest(WriterTestBase):
 class WriterJobTest(WriterTestBase):
     def test_the_writer_and_the_automatic_draft_run_in_the_background(self):
         self.assertTrue({'cim_write', 'cim_autodraft'} <= SLOW_KINDS)
-        self.assertIn('cim_write', OpenAICompatibleProvider.MAX_TOKENS)
+        self.assertIn('cim_write', OpenAIProvider.MAX_TOKENS)
 
     def test_progress_with_the_15_minute_target(self):
         self.make_ready()

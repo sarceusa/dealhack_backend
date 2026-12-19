@@ -31,6 +31,12 @@ def brand_options(user):
     return list(usable_brands(user).values_list('name', flat=True))
 
 
+def _workspace():
+    from operations.launch_gate import workspace
+
+    return workspace()
+
+
 def serialize_user(user):
     # Only active memberships of active brands count, so `brand` is always one of `brandOptions` (or empty).
     memberships = user.memberships.filter(is_active=True, organization__is_active=True).select_related('organization')
@@ -41,6 +47,7 @@ def serialize_user(user):
         'name': user.full_name or user.email,
         'email': user.email,
         'role': user_role(user),
+        'workspace': _workspace(),
         'brand': membership.organization.name if membership else '',
         'brands': [m.organization.name for m in memberships],
         # Brands this user may create deals in (the owner: every active brand).
@@ -159,6 +166,8 @@ def serialize_cim_page(page):
     return {'title': page.get('title', ''), 'body': page.get('body', ''), 'key': page.get('key', ''),
             'section': page.get('section', ''), 'layout': page.get('layout', ''), 'blocks': page.get('blocks') or [],
             'headline': page.get('headline', ''), 'researchItemIds': page.get('research_item_ids') or [],
+            'points': page.get('points') or [], 'snapshot': page.get('snapshot') or [],
+            'sourcesNote': page.get('sources_note', ''),
             'slide': page.get('slide'), 'renderFileId': page.get('render_file_id')}
 
 

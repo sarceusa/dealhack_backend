@@ -141,6 +141,11 @@ class BundleTest(ListingTestBase):
 
 
 class NotificationTest(DealTestBase):
+    def setUp(self):
+        super().setUp()
+        # Creating the deal already told the broker the interview's AI suggestions are ready: start from none unread.
+        self.assertEqual(self.send('post', '/api/notifications/read', {'all': True}).status_code, 200)
+
     def event(self, action, actor):
         from deals.models import Deal
         from operations.models import AuditEvent

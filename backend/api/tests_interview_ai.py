@@ -151,11 +151,29 @@ class InterviewAiTest(ApiTestBase):
         self.assertEqual(self.question('suppliers').answer, 'Typed by the broker')
 
     def test_blocked_ai_blocks_the_job_and_keeps_the_intake_prefills(self):
-        self.create(mock.Mock(side_effect=AiBlocked("The free AI plan's rate limit was reached.")))
+        self.create(mock.Mock(side_effect=AiBlocked("OpenAI's rate limit was reached.")))
         job = self.job()
         self.assertEqual(job.status, 'blocked')
         self.assertIn('rate limit', job.error)
         self.assertEqual(self.question('domains').answer, 'acme.test')
+
+    def test_the_broker_is_told_once_when_the_suggestions_are_ready(self):
+        from operations.models import Notification
+
+        self.create(answer_for(GOOD))
+        ready = Notification.objects.filter(user=self.broker, event__action='interview.ai_ready')
+        self.assertEqual(ready.count(), 1)
+        self.assertEqual(ready.get().title, 'The seller interview is ready to review')
+        self.assertNotIn('by the seller', ready.get().detail)
+        self.assertTrue(ready.get().link.endswith('?step=2'))
+
+    def test_the_broker_is_told_when_the_suggestions_stop(self):
+        from operations.models import Notification
+
+        self.create(mock.Mock(side_effect=AiBlocked("OpenAI's rate limit was reached.")))
+        stopped = Notification.objects.filter(user=self.broker, event__action='interview.ai_stopped')
+        self.assertEqual(stopped.count(), 1)
+        self.assertFalse(Notification.objects.filter(event__action='interview.ai_ready').exists())
 
     def test_tailoring_failure_does_not_stop_the_suggestions(self):
         with mock.patch('interviews.tailoring.ai_complete', side_effect=AiBlocked('tailoring unavailable')):
@@ -327,7 +345,7 @@ class InterviewAiTest(ApiTestBase):
         self.assertTrue(next(q for t, q in by_text.items() if 'domains' in t.lower())['prefillSource'].startswith('From intake'))
 
     def test_editor_sees_why_the_ai_stopped(self):
-        self.create(mock.Mock(side_effect=AiBlocked("The free AI plan's rate limit was reached.")))
+        self.create(mock.Mock(side_effect=AiBlocked("OpenAI's rate limit was reached.")))
         ai = self.client.get(self.url).json()['deal']['interview']['ai']
         self.assertEqual(ai['state'], 'blocked')
         self.assertIn('rate limit', ai['message'])
@@ -456,10 +474,10 @@ class InterviewAiTest(ApiTestBase):
 
     def test_account_shows_whether_a_real_ai_provider_is_connected(self):
         self.assertEqual(self.ai_status(), {'configured': False, 'provider': 'mock', 'model': ''})
-        with override_settings(AI_PROVIDERS_ENABLED=['groq'], GROQ_API_KEY='key', GROQ_MODEL=''):
-            self.assertEqual(self.ai_status(), {'configured': True, 'provider': 'groq',
-                                                'model': 'openai/gpt-oss-120b'})
-        with override_settings(AI_PROVIDERS_ENABLED=['groq'], GROQ_API_KEY=''):
+        with override_settings(AI_PROVIDERS_ENABLED=['openai'], OPENAI_API_KEY='key'):
+            self.assertEqual(self.ai_status(), {'configured': True, 'provider': 'openai',
+                                                'model': 'gpt-6-luna; CIM: gpt-6.3-astra'})
+        with override_settings(AI_PROVIDERS_ENABLED=['groq', 'openai'], OPENAI_API_KEY=''):
             self.assertFalse(self.ai_status()['configured'])  # enabled but no key: not connected
 
     def test_the_ai_is_told_to_state_only_what_the_material_says(self):

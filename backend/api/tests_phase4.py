@@ -870,3 +870,61 @@ class MembershipRoleTest(DealTestBase):
         self.assertGreaterEqual(wc_row['counts']['admins'] + wc_row['counts']['brokers'], 1)
         self.as_admin()
         self.assertEqual(self.send('patch', f'/api/admin/brands/{self.wc.id}', {'active': False}).status_code, 403)
+
+
+class BrandAccessTest(DealTestBase):
+    """D70: the owner moves a person's access to another brand or gives them another brand (SOW 5B, D36)."""
+
+    as_admin = AdminPhase4Test.as_admin
+    as_owner = AdminPhase4Test.as_owner
+    murl = MembershipRoleTest.murl
+
+    def test_owner_moves_a_broker_without_deals_to_another_brand(self):
+        from accounts.models import Membership
+        from operations.models import AuditEvent
+
+        self.as_owner()
+        r = self.send('patch', self.murl(self.other), {'brandId': str(self.sf.id)})
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn('SellerForce', r.json()['notice'])
+        self.assertTrue(Membership.objects.filter(user=self.other, organization=self.sf, role='broker').exists())
+        self.assertFalse(Membership.objects.filter(user=self.other, organization=self.wc).exists())
+        self.assertTrue(AuditEvent.objects.filter(action='user.brand_changed', object_id=str(self.other.id)).exists())
+
+    def test_a_broker_with_deals_in_the_brand_is_not_moved(self):
+        self.as_owner()
+        r = self.send('patch', self.murl(self.broker), {'brandId': str(self.sf.id)})  # the broker of self.deal
+        self.assertEqual(r.status_code, 409)
+        self.assertIn('Add brand access', r.json()['error'])
+
+    def test_moving_keeps_one_admin_per_brand_and_refuses_duplicates(self):
+        self.as_owner()
+        self.assertEqual(self.send('patch', self.murl(self.admin), {'brandId': str(self.sf.id)}).status_code, 409)
+        self.make_user('sfo@example.com', 'Sam Sf', self.sf, 'broker')
+        self.assertEqual(self.send('post', f'/api/admin/users/{self.other.id}/memberships', {'brandId': str(self.sf.id), 'role': 'broker'}).status_code, 201)
+        self.assertEqual(self.send('patch', self.murl(self.other), {'brandId': str(self.sf.id)}).status_code, 409)  # already there
+
+    def test_owner_adds_another_brand(self):
+        from accounts.models import Membership
+        from operations.models import AuditEvent
+
+        self.as_owner()
+        url = f'/api/admin/users/{self.broker.id}/memberships'
+        r = self.send('post', url, {'brandId': str(self.sf.id), 'role': 'broker'})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(set(Membership.objects.filter(user=self.broker).values_list('organization__slug', flat=True)),
+                         {'website-closers', 'sellerforce'})
+        self.assertTrue(AuditEvent.objects.filter(action='user.brand_added', object_id=str(self.broker.id)).exists())
+        self.assertEqual(self.send('post', url, {'brandId': str(self.sf.id), 'role': 'admin'}).status_code, 409)
+        self.assertEqual(self.send('post', url, {'brandId': str(self.sf.id), 'role': 'owner'}).status_code, 400)
+
+    def test_only_the_owner_changes_brands_and_nobody_their_own(self):
+        self.as_admin()
+        self.assertEqual(self.send('patch', self.murl(self.other), {'brandId': str(self.sf.id)}).status_code, 403)
+        self.assertEqual(self.send('post', f'/api/admin/users/{self.other.id}/memberships', {'brandId': str(self.sf.id), 'role': 'broker'}).status_code, 403)
+        self.as_owner()
+        from accounts.models import User
+
+        me = self.send('post', f"/api/admin/users/{User.objects.get(email='owner@example.com').id}/memberships",
+                       {'brandId': str(self.sf.id), 'role': 'broker'})
+        self.assertEqual(me.status_code, 409)

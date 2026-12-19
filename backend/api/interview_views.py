@@ -204,7 +204,7 @@ def interview_ai(request, deal_id):
     if job is None:
         raise ApiError('AI suggestions are switched off on this server.', status=409)
     audit(request, 'interview.ai_requested', deal, {'version': interview.version})
-    return deal_response(deal, notice='Drafting AI suggestions from the intake and first-call notes…')
+    return deal_response(deal)  # the editor's progress card says the suggestions are being drafted
 
 
 @api_view('POST')
@@ -319,13 +319,18 @@ def interview_import(request, deal_id):
     deal = get_deal(request, deal_id)
     interview = current_interview(deal)
     guard_not_submitted(interview)
-    guard_not_with_seller(interview, 'Word import')
     guard_ai_idle(interview)
     upload = request.FILES.get('file')
     if upload is None:
         raise ApiError('No file was sent')
+    # One "Upload Word or PDF": a PDF, or anything once the seller has the interview, fills in answers only (as the
+    # seller's); before sending, a Word file is the full round trip of questions and answers.
+    with_seller = interview.status in (Interview.Status.SENT, Interview.Status.IN_PROGRESS)
+    if Path(upload.name).suffix.lower() == '.pdf' or with_seller or str(request.POST.get('answers') or '') == '1':
+        return answers_import(request, deal, interview, upload)
+    guard_not_with_seller(interview, 'Word import')
     if Path(upload.name).suffix.lower() != '.docx':
-        raise ApiError('Please upload a Word .docx file')
+        raise ApiError('Please upload a Word (.docx) or PDF file')
     if upload.size > MAX_DOCX_BYTES:
         raise ApiError('The Word file is larger than 10 MB')
     try:
@@ -340,6 +345,42 @@ def interview_import(request, deal_id):
     if pictures:
         notice += (f' {plural(pictures, "picture")} added in Word {"was" if pictures == 1 else "were"} not imported; '
                    'add pictures on the page with "Add picture".')
+    return deal_response(deal, notice=notice)
+
+
+def answers_import(request, deal, interview, upload):
+    """The seller's completed interview sent back by email (Word, or a PDF, which is always read this way): only its
+    answers are read and merged, as the seller's answers (interviews.answer_upload). The questions stay as they are,
+    so this works while the seller still has the link too."""
+    from interviews.answer_upload import MAX_BYTES, kind_label, merge_answers, read_rows
+
+    from .views import save_upload
+
+    if upload.size > MAX_BYTES:
+        raise ApiError('The file is larger than 10 MB')
+    try:
+        rows = read_rows(upload.name, upload.read())
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    try:
+        updated, unmatched, missing = merge_answers(interview, rows, confirm=False,
+                                                    source=f'Seller {kind_label(upload.name)} (uploaded by the broker)',
+                                                    pdf=kind_label(upload.name) == 'PDF')
+    except ValueError as exc:
+        raise ApiError(str(exc))
+    upload.seek(0)
+    try:  # keep the seller's document with the deal's files
+        save_upload(deal, upload, 'supporting', user=request.user)
+    except ApiError:
+        pass
+    audit(request, 'interview.answers_imported', deal, {'file': upload.name[:255], 'updated': updated,
+                                                             'unmatched': unmatched})
+    notice = f'Filled in {plural(updated, "answer")} from {upload.name}.'
+    if unmatched:
+        notice += f' {plural(unmatched, "row")} did not match a question and {"was" if unmatched == 1 else "were"} skipped.'
+    if missing:
+        notice += (f' {plural(missing, "question")} of the interview {"was" if missing == 1 else "were"} not in the '
+                   'document (an older copy?); answer them on the page.')
     return deal_response(deal, notice=notice)
 
 

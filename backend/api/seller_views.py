@@ -234,76 +234,39 @@ def seller_block(request, interview, block_id):
 
 @seller_view('POST', writes=True)
 def seller_import(request, interview):
-    """The seller fills the downloaded Word workbook and uploads it: its Seller Response cells become the answers.
+    """The seller fills the downloaded Word workbook and uploads it, as Word or saved as PDF: its Seller Response
+    cells become the answers (interviews.answer_upload).
 
     Rows are matched to questions by section and question text (or by position when the lists line up). With
     confirm=1 ("I confirm the answers in this document are accurate") the answers count as confirmed, except a
     suggestion left unchanged under its SUGGESTED label: the seller accepts one by deleting the label or editing it."""
-    from pathlib import Path
-
-    from interviews.docx_io import as_chart_row, cell_answer, import_interview, match_rows, norm_text
-
-    from .interview_views import MAX_DOCX_BYTES
+    from interviews.answer_upload import MAX_BYTES, kind_label, merge_answers, read_rows
 
     upload = request.FILES.get('file')
     if upload is None:
         raise ApiError('No file was sent')
-    if Path(upload.name).suffix.lower() != '.docx':
-        raise ApiError('Please upload the Word (.docx) document you downloaded from this page')
-    if upload.size > MAX_DOCX_BYTES:
-        raise ApiError('The Word file is larger than 10 MB')
+    if upload.size > MAX_BYTES:
+        raise ApiError('The file is larger than 10 MB')
     try:
-        rows = [r for r in import_interview(upload.read()) if answerable(r['kind'])]
+        rows = read_rows(upload.name, upload.read())
     except ValueError as exc:
         raise ApiError(str(exc))
     confirm = str(request.POST.get('confirm') or '') in ('1', 'true', 'on')
-
-    questions = list(interview.questions.filter(kind__in=ANSWERABLE_KINDS).order_by('section_position', 'position'))
-    now = timezone.now()
-    imported = unmatched = 0
-    with transaction.atomic():
-        for row, question in match_rows(questions, rows):
-            if question is None:
-                unmatched += 1
-                continue
-            if question.kind == 'chart':
-                row = as_chart_row(row)  # the "Chart: <type>" line is the broker's; the seller fills the rows
-            if row['notApplicable'] and not question.allow_na:
-                continue  # N/A is not allowed for this question; keep what is there
-            if row['notApplicable']:
-                state, answer, reason = Question.AnswerState.NOT_APPLICABLE, question.answer, row['naReason'][:1000] or question.na_reason
-            else:
-                text = row['answer'].strip()
-                if not text and (question.answer or question.answer_state == Question.AnswerState.NOT_APPLICABLE):
-                    continue  # a blank cell (e.g. an older download) never erases an answer given on the page
-                if tabular(question.kind):
-                    text = cell_answer(question, text)
-                if row['suggested'] and norm_text(text) == norm_text(question.answer):
-                    continue  # still under the SUGGESTED label and unchanged: the seller has not accepted it yet
-                answer, reason = text[:MAX_ANSWER] or None, question.na_reason
-                state = (Question.AnswerState.CONFIRMED if confirm else Question.AnswerState.PREFILLED) if answer \
-                    else Question.AnswerState.OPEN
-            if (answer or None) == (question.answer or None) and state == question.answer_state \
-                    and (reason or None) == (question.na_reason or None):
-                continue
-            if (answer or None) != (question.answer or None):
-                question.prefill_source = 'Seller Word upload'
-            question.answer, question.answer_state, question.na_reason = answer or None, state, reason or None
-            question.confirmed_at = now if state == Question.AnswerState.CONFIRMED else None
-            question.row_version += 1
-            question.save()
-            imported += 1
-        if interview.status == Interview.Status.SENT or imported:
-            interview.status = Interview.Status.IN_PROGRESS if interview.status == Interview.Status.SENT else interview.status
-            interview.save(update_fields=['status', 'updated_at'])
+    try:
+        imported, unmatched, missing = merge_answers(interview, rows, confirm=confirm,
+                                                     source=f'Seller {kind_label(upload.name)} upload',
+                                                     pdf=kind_label(upload.name) == 'PDF')
+    except ValueError as exc:
+        raise ApiError(str(exc))
     upload.seek(0)
     try:  # keep the uploaded workbook with the deal's files; a re-upload of the identical file is not stored twice
         save_upload(interview.deal, upload, 'supporting', user=None, seller=True)
     except ApiError:
         pass
     seller_audit(interview, 'seller.word_imported', {'file': upload.name[:255], 'updated': imported,
-                                                     'unmatched': unmatched, 'confirmed': confirm})
-    return JsonResponse({'interview': serialize_for_seller(interview), 'imported': imported, 'unmatched': unmatched})
+                                                     'unmatched': unmatched, 'missing': missing, 'confirmed': confirm})
+    return JsonResponse({'interview': serialize_for_seller(interview), 'imported': imported, 'unmatched': unmatched,
+                         'missing': missing})
 
 
 @seller_view('GET')

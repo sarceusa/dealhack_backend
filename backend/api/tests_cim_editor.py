@@ -14,9 +14,9 @@ from collateral import editor
 from collateral.models import CimVersion, ReviewItem
 from dealhack.tasks import SLOW_KINDS, JobBlocked
 from deals.models import Deal
-from operations.ai import AiBlocked, AnthropicProvider, MockProvider, OpenAICompatibleProvider, ai_complete, vision_available
+from operations.ai import AiBlocked, AnthropicProvider, MockProvider, OpenAIProvider, ai_complete, vision_available
 from operations.models import AiCall, AiModel, Job
-from operations.tests_groq import FakeResponse, completion
+from operations.tests_ai_reliability import FakeResponse, completion
 
 from .tests_cim import PAGES, CimTestBase, fake_renders
 
@@ -180,6 +180,17 @@ class PrincipalEditorFlowTest(CimTestBase):
                          {'state': 'done', 'round': 0, 'maxRounds': 2, 'version': 1})
         self.assertEqual(state['counts'], {'critical': 0, 'major': 0, 'minor': 0})
         self.assertIn(editor.KIND, SLOW_KINDS)
+
+    def test_the_broker_is_told_when_the_cim_is_ready_for_review(self):
+        from operations.models import Notification
+
+        self.make_ready()
+        self.save_pages()
+        ready = Notification.objects.filter(user=self.broker, event__action='cim.ready_for_review')
+        self.assertEqual(ready.count(), 1)
+        self.assertEqual(ready.get().title, 'The CIM is ready for your review')
+        self.assertIn('v1', ready.get().detail)
+        self.assertTrue(ready.get().link.endswith('?step=3'))
 
     def test_the_version_stays_in_qa_until_the_review_finishes(self):
         self.make_ready()
@@ -451,10 +462,10 @@ class VisionRoutingTest(TestCase):
         self.assertEqual(AiCall.objects.filter(routing_reason__endswith='(cache hit)').count(), 1)
 
 
-@override_settings(GROQ_API_KEY='test-key', GROQ_API_BASE='https://api.groq.test/openai/v1', ANTHROPIC_API_KEY='test-key')
+@override_settings(OPENAI_API_KEY='test-key', OPENAI_API_BASE='https://api.openai.test/v1', ANTHROPIC_API_KEY='test-key')
 class VisionRequestTest(TestCase):
-    VISION = AiModel(provider='groq', name='qwen/qwen3.8-27b', tier='free', supports_images=True)
-    TEXT = AiModel(provider='groq', name='openai/gpt-oss-120b', tier='free')
+    VISION = AiModel(provider='openai', name='gpt-vision', tier='economy', supports_images=True)
+    TEXT = AiModel(provider='openai', name='gpt-text', tier='economy')
 
     def sent(self, reply):
         seen = []
@@ -464,19 +475,16 @@ class VisionRequestTest(TestCase):
             return reply
         return seen, mock.patch('operations.ai.urllib.request.urlopen', fake_urlopen)
 
-    def test_groq_sends_the_images_as_data_urls_to_the_vision_rows_own_model(self):
+    def test_openai_sends_the_images_as_data_urls_after_the_text(self):
         seen, patch = self.sent(completion('{"findings": []}'))
-        with patch, override_settings(GROQ_MODEL='llama-3.3-70b-versatile'):
-            OpenAICompatibleProvider().complete(self.VISION, 'You are the editor.', 'Pages: 1', editor.IMAGE_KIND, images=[PNG])
-            OpenAICompatibleProvider().complete(self.TEXT, 'be brief', 'hello', 'interview_prefill')
-        looked, text = seen
-        self.assertEqual((looked['model'], text['model']), ('qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'))
-        [message] = looked['messages']  # the instructions travel in the user message, next to the images
-        self.assertEqual(message['role'], 'user')
-        words, picture = message['content']
-        self.assertEqual(words['type'], 'text')
-        self.assertIn('You are the editor.', words['text'])
-        self.assertIn('Pages: 1', words['text'])
+        with patch:
+            OpenAIProvider().complete(self.VISION, 'You are the editor.', 'Pages: 1', editor.IMAGE_KIND, images=[PNG])
+        [looked] = seen
+        self.assertEqual(looked['model'], 'gpt-vision')
+        system, user = looked['messages']
+        self.assertEqual(system, {'role': 'system', 'content': 'You are the editor.'})
+        words, picture = user['content']
+        self.assertEqual(words, {'type': 'text', 'text': 'Pages: 1'})
         self.assertEqual(picture, {'type': 'image_url',
                                    'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(PNG).decode()}})
         self.assertEqual(looked['response_format'], {'type': 'json_object'})
@@ -484,7 +492,7 @@ class VisionRequestTest(TestCase):
     def test_a_text_model_is_never_sent_images(self):
         seen, patch = self.sent(completion('{}'))
         with patch, self.assertRaisesMessage(AiBlocked, 'cannot see images'):
-            OpenAICompatibleProvider().complete(self.TEXT, 'be brief', 'hello', editor.IMAGE_KIND, images=[PNG])
+            OpenAIProvider().complete(self.TEXT, 'be brief', 'hello', editor.IMAGE_KIND, images=[PNG])
         self.assertEqual(seen, [])
 
     def test_anthropic_sends_image_blocks_before_the_text(self):

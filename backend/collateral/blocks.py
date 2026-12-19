@@ -157,6 +157,12 @@ def _citations(raw, where):
     return ids
 
 
+# Investment-bank page parts (D79): numbered points, the Executive Summary's snapshot rows, the research sources line.
+MAX_POINTS, MAX_POINT_TITLE, MAX_POINT_TEXT = 6, 120, 700
+MAX_SNAPSHOT, MAX_SNAPSHOT_CELL = 9, 120
+MAX_SOURCES_NOTE = 300
+
+
 def clean_page(page, number):
     """The canonical stored page, or None when the page has no title, text or blocks. `headline` is the page's
     takeaway line; `research_item_ids` (sent by the client as researchItemIds) the research findings it cites."""
@@ -188,7 +194,30 @@ def clean_page(page, number):
     if raw not in (None, []):
         blocks = [clean_block(b, f'{where} block {i}') for i, b in enumerate(_list(raw, MAX_BLOCKS, f'{where} blocks'), start=1)]
         out['blocks'] = blocks
-    if not (out['title'] or out['body'] or out.get('blocks')):
+    points = []
+    for item in _list(page.get('points') or [], MAX_POINTS, f'{where} points'):
+        if not isinstance(item, dict):
+            raise BlockError(f'{where}: each point needs a title and a text')
+        title = ' '.join(_text(item.get('title'), MAX_POINT_TITLE, f'{where} point title').split())
+        text = ' '.join(_text(item.get('text'), MAX_POINT_TEXT, f'{where} point text').split())
+        if title:
+            points.append({'title': title, 'text': text})
+    if points:
+        out['points'] = points
+    rows = []
+    for row in _list(page.get('snapshot') or [], MAX_SNAPSHOT, f'{where} snapshot'):
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            raise BlockError(f'{where}: each snapshot row is a label and a value')
+        label = ' '.join(_text(row[0], MAX_SNAPSHOT_CELL, f'{where} snapshot label').split())
+        value = ' '.join(_text(row[1], MAX_SNAPSHOT_CELL, f'{where} snapshot value').split())
+        if label and value:
+            rows.append([label, value])
+    if rows:
+        out['snapshot'] = rows
+    note = ' '.join(_text(page.get('sources_note', page.get('sourcesNote')), MAX_SOURCES_NOTE, f'{where} sources').split())
+    if note:
+        out['sources_note'] = note
+    if not (out['title'] or out['body'] or out.get('blocks') or out.get('points')):
         return None
     return out
 

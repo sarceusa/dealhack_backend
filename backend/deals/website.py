@@ -363,3 +363,22 @@ def read_site(website):
     if not pages:
         return {'pages': [], 'error': 'The website has little readable text (it may need a browser to show it).'}
     return {'pages': pages, 'error': ''}
+
+
+CITED_PAGE_CHARS = 60000  # a cited page is read further than a company page: the quote may be anywhere on it
+
+
+def read_page(url):
+    """{'url', 'title', 'text'} of one public web page a web search cited (robots.txt respected). SiteError when it
+    cannot be read: a private or unknown host, an error answer, a file that is not a web page, or no readable text."""
+    url = normalize(url)
+    public_address(urlsplit(url).hostname)
+    if not allowed(robots_for(url), url):
+        raise SiteError('The page does not allow automated reading (robots.txt).')
+    final, html = get_page(url)
+    if urlsplit(final).hostname != urlsplit(url).hostname and not allowed(robots_for(final), final):
+        raise SiteError('The page does not allow automated reading (robots.txt).')
+    title, text, _ = extract(html, final)
+    if not text:
+        raise SiteError('The page has no readable text.')
+    return {'url': url, 'title': title, 'text': text[:CITED_PAGE_CHARS]}

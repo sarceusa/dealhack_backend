@@ -160,8 +160,19 @@ class CimFlowTest(CimTestBase):
         self.assertEqual(cim['revisionRequests'][0]['status'], 'fixed')
         self.assertEqual(self.send('post', f'{self.url}/cim/revisions', {'instruction': 'no'}).status_code, 400)
 
-    @override_settings(AI_PROVIDERS_ENABLED=['groq'], GROQ_API_KEY='test-key', GROQ_MODEL='',
-                       GROQ_API_BASE='https://api.groq.test/openai/v1')
+    def test_a_request_about_a_picture_is_sent_to_the_images_panel_not_the_text_reviser(self):
+        self.make_ready()
+        self.save_pages()
+        for text in ('Page 1 this image dont fit at this CIM', 'Use a photo of a hospital on the cover',
+                     'Remove the picture on page 3'):
+            with self.subTest(text=text):
+                response = self.send('post', f'{self.url}/cim/revisions', {'instruction': text, 'page': 1})
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertIn('Images', response.json()['error'])
+        self.assertEqual(self.client.get(self.url).json()['deal']['cim']['number'], 1)  # nothing was revised
+
+    @override_settings(AI_PROVIDERS_ENABLED=['openai'], OPENAI_API_KEY='test-key',
+                       OPENAI_API_BASE='https://api.openai.test/v1')
     def test_revision_the_ai_could_not_apply_says_why_without_waiting_inside_the_request(self):
         self.make_ready()
         self.save_pages()
@@ -174,7 +185,7 @@ class CimFlowTest(CimTestBase):
         sleep.assert_not_called()
         self.assertEqual(response.status_code, 409)  # an error keeps the request in the broker's queue for another try
         self.assertIn('Revision not applied', response.json()['error'])
-        self.assertIn('rate limit', response.json()['error'])
+        self.assertIn('OpenAI is busy', response.json()['error'])
         cim = self.client.get(self.url).json()['deal']['cim']
         self.assertEqual((cim['number'], cim['revisionRequests'][0]['status']), (1, 'rejected'))
 

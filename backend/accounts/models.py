@@ -68,6 +68,8 @@ class User(BaseModel, AbstractBaseUser, PermissionsMixin):
     timezone = models.CharField(max_length=64, default='UTC')
     notify_pref = models.CharField(max_length=20, default='email_app')  # email_app | app | none
     mfa_secret_encrypted = models.TextField(null=True, blank=True, editable=False)
+    # A new key being set up while 2FA is on: it replaces the active one only once a code from it is entered.
+    mfa_pending_secret_encrypted = models.TextField(null=True, blank=True, editable=False)
 
     objects = UserManager()
 

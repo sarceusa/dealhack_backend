@@ -4,8 +4,8 @@ triggers preliminary research and prepopulated interview immediately".
 1. The company website is read (deals.website: public pages only, robots.txt respected).
 2. One AI call (research_website) takes facts from those pages, each with the exact words of the page it comes from,
    and names two or three neutral industry topics.
-3. One AI call with web search (research_industry) researches the industry and market for those topics. It is
-   never sent the company's name or website, the seller, the deal's notes or the fact that the business is for sale.
+3. One AI call with OpenAI's web search (research_industry) researches the industry and market for those topics.
+   The server then reads the pages its findings cite (deals.website.read_page). The search is never sent the company's name or website, the seller, the deal's notes or the fact that the business is for sale.
 4. Code keeps a finding only when its quote is found on the page it cites and every number in it is in the quote.
 5. Findings are saved as unverified ResearchItems (added_by None: AI research) for the broker to verify in Research &
    context. Buyer-facing documents never cite them (RES-02).
@@ -21,17 +21,18 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.utils import timezone
 
-from operations.ai import AiBlocked, ai_complete, extract_json, integration_status
+from operations.ai import AiBlocked, ai_complete, clean_url, extract_json, integration_status
 
 from .models import ResearchItem
 from .research import TOPICS
-from .website import read_site, same_site
+from .website import SiteError, read_page, read_site, same_site
 
 LABELS = dict(TOPICS)
 WEBSITE_TOPICS = ('website', 'products', 'model', 'customers', 'growth', 'rationale')
 INDUSTRY_TOPICS = ('industry', 'market', 'customers', 'growth', 'rationale')
 COMPANY_TOPICS = ('website', 'products', 'model', 'customers')  # facts about the company itself
 MAX_WEBSITE, MAX_INDUSTRY, MAX_PER_TOPIC = 16, 8, 4
+MAX_CITED_PAGES = 12  # pages read to check the industry findings' quotes
 NUMBER_RE = re.compile(r'\d[\d,]*(?:\.\d+)?')
 EMPHASIS_RE = re.compile(r'\*{2,}|_{2,}')  # markdown bold in opened pages and in replies
 WEBSITE_SYSTEM = (
@@ -184,7 +185,33 @@ def research_industry(deal, job, topics):
     except ValueError:
         data = {}
     findings = data.get('findings') if isinstance(data, dict) else data
-    return findings or [], envelope.get('pages') or []
+    findings = findings if isinstance(findings, list) else []
+    return findings, read_cited(findings, envelope.get('pages') or [])
+
+
+def read_cited(findings, pages):
+    """The pages to check the findings' quotes against: the search reports only addresses, so each page a finding
+    cites is read here (once, at most MAX_CITED_PAGES). A finding's address loses its tracking parameters. A page that
+    cannot be read is left out, and so are the findings that cite it."""
+    pages = [dict(page) for page in pages if isinstance(page, dict)]
+    have = {address(page.get('url')) for page in pages if page.get('text')}
+    tried = set()
+    for row in findings:
+        if not isinstance(row, dict):
+            continue
+        url = clean_url(row.get('url'))
+        row['url'] = url
+        key = address(url)
+        if not url or key in have or key in tried or len(tried) >= MAX_CITED_PAGES:
+            continue
+        tried.add(key)
+        try:
+            page = read_page(url)
+        except SiteError:
+            continue
+        pages.append({'url': url, 'text': page['text']})
+        have.add(key)
+    return [page for page in pages if page.get('text')]
 
 
 # ---- the research step --------------------------------------------------------------------------

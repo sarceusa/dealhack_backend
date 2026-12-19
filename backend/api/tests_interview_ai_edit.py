@@ -9,7 +9,7 @@ import json
 from unittest import mock
 
 from interviews.models import Interview, Question
-from operations.ai import RATE_LIMITED, AiBlocked, MockProvider, OpenAICompatibleProvider
+from operations.ai import AiBlocked, MockProvider, OpenAIProvider
 
 from .testing import ApiTestBase
 
@@ -151,7 +151,7 @@ class AiEditTest(ApiTestBase):
         self.propose(status=409)
 
     def test_the_broker_is_told_when_the_ai_cannot_run_or_its_reply_is_unusable(self):
-        with mock.patch('interviews.ai_edit.ai_complete', side_effect=AiBlocked(RATE_LIMITED)):
+        with mock.patch('interviews.ai_edit.ai_complete', side_effect=AiBlocked("OpenAI's rate limit was reached.")):
             body = self.propose(status=503)
         self.assertIn('rate limit', body['error'])
         with self.reply_with('Sorry, I cannot help with that.'):
@@ -164,7 +164,7 @@ class AiEditTest(ApiTestBase):
         body = self.propose('ask about seasonality', section=chosen)
         self.assertEqual(body['operations'], [{'op': 'add', 'after': last['_id'], 'section': chosen, 'kind': 'question',
                                                'text': 'Ask about seasonality?'}])
-        self.assertIn('interview_edit', OpenAICompatibleProvider.MAX_TOKENS)
+        self.assertIn('interview_edit', OpenAIProvider.MAX_TOKENS)
 
     def test_new_questions_go_where_their_topic_belongs(self):
         # Seen with a real model: inventory questions added to "General Information" rather than "Operations".

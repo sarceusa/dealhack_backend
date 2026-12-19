@@ -1,0 +1,6 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello{% if name %} {{ name }}{% endif %},</p>
+{% if copy %}<p>You cancelled this call with {{ seller }}: <strong>{{ title }}</strong> ({{ when }}). The attached file removes it from your calendar, so Fathom does not join it.</p>
+{% else %}<p>{{ broker }} has cancelled this call: <strong>{{ title }}</strong> ({{ when }}).</p>
+<p>The attached file removes it from your calendar. To find a new time, reply to {{ broker }} at {{ broker_email }}.</p>{% endif %}
+{% endblock %}

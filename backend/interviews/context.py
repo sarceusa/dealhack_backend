@@ -14,8 +14,9 @@ LABELS = {
     'broker_notes': 'broker notes',
     'first_call': 'first-call notes',
     'research': 'company website',
+    'voice_notes': 'broker voice notes',
 }
-LIMITS = {'description': 3000, 'broker_notes': 1000, 'first_call': 4000, 'research': 2500}
+LIMITS = {'description': 3000, 'broker_notes': 1000, 'first_call': 4000, 'research': 2500, 'voice_notes': 2500}
 # Stored first-call parts (api.serializers.FIRST_CALL_PARTS), most condensed first so trimming keeps the best.
 FIRST_CALL_PARTS = ('First-call summary', 'First-call notes', 'First-call transcript')
 
@@ -33,6 +34,12 @@ def trim(text, limit):
     return cut + ' …'
 
 
+def voice_notes_text(deal):
+    from operations.voice import notes_text
+
+    return notes_text(deal)
+
+
 def first_call_text(deal):
     rows = (StoredFile.objects.filter(deal=deal, category='first_call', storage_key__isnull=True,
                                       deleted_at__isnull=True, original_name__in=FIRST_CALL_PARTS)
@@ -40,7 +47,12 @@ def first_call_text(deal):
     latest = {}
     for row in rows:
         latest.setdefault(row.original_name, clean(row.text_content))
-    return '\n'.join(f'{name}: {latest[name]}' for name in FIRST_CALL_PARTS if latest.get(name))
+    parts = [f'{name}: {latest[name]}' for name in FIRST_CALL_PARTS if latest.get(name)]
+    # Fathom calls filed to the deal (deals.fathom.file_to), newest first (review I5)
+    calls = (StoredFile.objects.filter(deal=deal, category='first_call', source_platform='fathom', deleted_at__isnull=True)
+             .exclude(text_content__isnull=True).order_by('-created_at')[:5])
+    parts += [clean(row.text_content) for row in calls]
+    return '\n'.join(parts)
 
 
 def deal_material(deal):
@@ -50,7 +62,8 @@ def deal_material(deal):
         intake.append(f'Website: {deal.website}')
     material = {'intake': '\n'.join(intake)}
     for key, value in (('description', deal.description), ('broker_notes', deal.broker_notes),
-                       ('first_call', first_call_text(deal)), ('research', company_facts(deal))):
+                       ('first_call', first_call_text(deal)), ('research', company_facts(deal)),
+                       ('voice_notes', voice_notes_text(deal))):
         value = clean(value)
         if value:
             material[key] = trim(value, LIMITS[key])

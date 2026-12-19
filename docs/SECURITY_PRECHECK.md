@@ -9,7 +9,7 @@ requirements ledger.
 | Check | How | Result |
 |-------|-----|--------|
 | Django deployment settings | `manage.py check --deploy` with production-like settings (`DJANGO_DEBUG` off, a real secret key and MFA key) | 2 warnings: findings F5 and F6 |
-| Access to every route | `manage.py view_access` (module `api/access_inventory.py`); test `api.tests_security` keeps the list clean. A check counts only when the view's own code calls it (read from its syntax tree, not its text); "own account" views are listed by name | 119 routes, none without an access check |
+| Access to every route | `manage.py view_access` (module `api/access_inventory.py`); test `api.tests_security` keeps the list clean. A check counts only when the view's own code calls it (read from its syntax tree, not its text); "own account" views are listed by name | 148 routes, none without an access check |
 | Frontend dependencies | `npm audit --omit=dev` | 0 vulnerabilities |
 | Python dependencies | `pip-audit -r requirements.txt`, run in a separate environment | No known vulnerabilities |
 | File upload and download paths, tokens, sessions, headers, raw SQL, HTML output, committed secrets | Code review | Findings F1–F4 and F7–F9; the rest is listed under "Passed" |
@@ -18,13 +18,13 @@ requirements ledger.
 
 | Access check | Routes |
 |--------------|-------:|
-| Deal: the user must be able to see the deal; changes also need edit rights (`get_deal`) | 62 |
-| Administrator: the brands the user administers (`admin_orgs` and the helpers built on it) | 15 |
-| Owner only (`require_owner`) | 14 |
+| Deal: the user must be able to see the deal; changes also need edit rights (`get_deal`) | 71 |
+| Administrator: the brands the user administers (`admin_orgs` and the helpers built on it) | 16 |
+| Owner only (`require_owner`) | 23 |
 | Seller's secure link: the token is checked before the view runs (`seller_view`) | 10 |
-| The user's own account (notifications, settings, MFA), listed by name in `OWN_ACCOUNT` | 6 |
+| The user's own account (notifications, settings, MFA, the Fathom connection and calls), listed by name in `OWN_ACCOUNT` | 15 |
 | Listing examples (`require_reference_access`) | 2 |
-| Public by design: sign-in, sign-out, password reset, "who is signed in", unknown API paths, the health check | 7 |
+| Public by design: sign-in, sign-out, password reset, "who is signed in", unknown API paths, the health check, Fathom's signed webhook | 8 |
 | Staff only (`staff_member_required`): the reference pages under `references/` | 2 |
 | Django admin site (`admin/`, staff accounts only; finding F2) | 1 |
 

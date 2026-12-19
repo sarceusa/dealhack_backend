@@ -1,0 +1,7 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello,</p>
+<p>The DealHack developer agent found a recurring failure in <strong>{{ kind }}</strong> ({{ occurrences }} time{{ occurrences|pluralize }}): {{ title }}</p>
+{% if cause %}<p><strong>Likely cause:</strong> {{ cause }}</p>{% endif %}
+<p>It has written a candidate fix and a test as a change proposal. Nothing changes until you approve it, an engineer merges the reviewed fix, and you deploy it from the owner console.</p>
+{% if link %}<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Review the proposal</a></p>{% endif %}
+{% endblock %}

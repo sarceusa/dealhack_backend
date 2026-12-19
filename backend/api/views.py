@@ -242,6 +242,9 @@ def login_view(request):
 
 @api_view('POST')
 def mfa_setup(request):
+    # While two-factor sign-in is on, a new key needs a current code: a stolen session cannot swap the second factor.
+    if request.user.mfa_enabled and not mfa.verify(request.user, read_json(request).get('code')):
+        raise ApiError('A valid current code is required to set up a new authenticator key')
     secret, url = mfa.start_setup(request.user)
     return JsonResponse({'secret': secret, 'otpauthUrl': url, 'qr': mfa.qr_data_uri(url)})
 
@@ -389,6 +392,15 @@ def deals(request):
             deal.id = uuid.uuid4()
             if attempt == 4:
                 raise ApiError('Could not create the deal, please try again', status=409)
+    call_id = str(data.get('fathomCall') or '').strip()
+    if call_id:  # "Create deal folder" on the Meetings page: the call becomes this deal's first-call material
+        from deals import fathom
+        from deals.models import CallRecord
+
+        record = CallRecord.objects.filter(id=call_id if re.fullmatch(r'[0-9a-f-]{36}', call_id) else None,
+                                           user=request.user).first()
+        if record is not None:
+            fathom.file_to(record, deal, actor=request.user)
     from interviews.prefill import schedule
 
     # After the deal and its first-call notes are committed: company-specific questions and suggested answers.

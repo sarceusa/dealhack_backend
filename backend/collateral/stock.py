@@ -30,7 +30,7 @@ PER_PAGE = 24
 MAX_DOWNLOAD = 15 * 1024 * 1024
 ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 SUFFIX_RE = re.compile(r'[\s,]+(llc|l\.l\.c\.|inc|ltd|co|corp|corporation|company|limited)\.?$', re.I)
-ORIENTATION = {'cover': 'squarish', 'page': 'portrait'}
+ORIENTATION = {'cover': 'landscape', 'page': 'portrait'}
 DOWNLOAD_KIND = 'unsplash_download'
 NOT_CONNECTED = 'Free stock search: add an Unsplash access key (UNSPLASH_ACCESS_KEY).'
 

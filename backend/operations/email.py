@@ -3,6 +3,8 @@
 Per docs/PROVENANCE_AND_QA.md: provider acceptance is recorded separately from opening/completion, and a
 send whose outcome is unknown is NOT automatically resent.
 """
+import base64
+
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.core.mail.message import make_msgid
@@ -17,12 +19,14 @@ from dealhack.tasks import JobFailed, enqueue, handler
 from .models import EmailMessage
 
 
-def queue_email(*, kind, deal, to, subject, template, context, dedupe_key, cc=None, attachments=None):
+def queue_email(*, kind, deal, to, subject, template, context, dedupe_key, cc=None, attachments=None, inline=None):
     """Create the outbox row and its delivery job once per dedupe_key. Returns (message, created).
-    attachments: StoredFile rows sent with the message (read from private storage at delivery)."""
+    attachments: StoredFile rows sent with the message (read from private storage at delivery).
+    inline: small generated files kept in the message itself, [(name, mime, bytes)] (a calendar invitation)."""
     html = render_to_string(f'emails/{template}.html', context)
     text = '\n'.join(line.strip() for line in strip_tags(html).splitlines() if line.strip())
     files = [{'fileId': str(f.id), 'name': f.original_name, 'mime': f.mime_type} for f in attachments or []]
+    files += [{'name': name, 'mime': mime, 'content': base64.b64encode(data).decode()} for name, mime, data in inline or []]
     with transaction.atomic():
         message, created = EmailMessage.objects.get_or_create(
             dedupe_key=dedupe_key[:200],
@@ -54,7 +58,8 @@ def deliver_email(job):
     email.extra_headers['Message-ID'] = make_msgid(domain='dealhack.local')
     email.attach_alternative(message.body_html, 'text/html')
     for item in message.attachments or []:
-        email.attach(item['name'], _file_bytes(item['fileId']), item['mime'])
+        email.attach(item['name'], base64.b64decode(item['content']) if 'content' in item else _file_bytes(item['fileId']),
+                     item['mime'])
     try:
         email.send(fail_silently=False)
     except Exception as exc:
@@ -64,7 +69,8 @@ def deliver_email(job):
         raise JobFailed(message.error)
     message.status = EmailMessage.Status.ACCEPTED
     message.accepted_at = timezone.now()
-    message.provider_message_id = (email.extra_headers.get('Message-ID') or '')[:200] or None
+    provider_id = getattr(email, 'provider_message_id', None) or email.extra_headers.get('Message-ID') or ''
+    message.provider_message_id = provider_id[:200] or None
     message.save(update_fields=['status', 'accepted_at', 'provider_message_id', 'updated_at'])
     return {**job.checkpoint, 'accepted_at': message.accepted_at.isoformat()}
 
@@ -96,6 +102,17 @@ def resend(message):
 # What a broker reads for a provider error; the raw "ExceptionName: detail" stays in EmailMessage.error for
 # administrators. First match wins: (words that must all appear, lower case) -> plain sentence.
 FRIENDLY_ERRORS = [
+    (('resend', 'api key'), 'The email server rejected the login. An administrator needs to check the email settings.'),
+    (('daily_quota_exceeded',), 'The daily email allowance is used up. Retry after midnight UTC, or an administrator '
+                                'can upgrade the email plan.'),
+    (('monthly_quota_exceeded',), 'The monthly email allowance is used up. An administrator needs to upgrade the email '
+                                  'plan.'),
+    (('resend', 'not verified'), 'The email server refused the sender address. An administrator needs to verify the '
+                                 'sending domain in the email settings.'),
+    (('resend', 'invalid `from`'), 'The email server refused the sender address. An administrator needs to write it as '
+                                   '"Name <address@domain>" in the email settings.'),
+    (('resend', 'testing emails'), 'The email server refused the sender address. An administrator needs to verify the '
+                                   'sending domain in the email settings.'),
     (('authentication',), 'The email server rejected the login. An administrator needs to check the email settings.'),
     (('recipientsrefused',), 'The email server refused the recipient address. Check the address, then retry.'),
     (('senderrefused',), 'The email server refused the sender address. An administrator needs to check the email settings.'),

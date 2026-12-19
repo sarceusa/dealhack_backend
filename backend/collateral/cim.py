@@ -295,6 +295,10 @@ def _page_in_text(instruction, count):
     return None
 
 
+# A request about the pictures (revisions only rewrite text; pictures are replaced in the Images panel).
+PICTURE_REQUEST = re.compile(r'\b(?:image|images|picture|pictures|photo|photos|photograph|img)\b', re.I)
+
+
 @transaction.atomic
 def request_revision(deal, instruction, user, category=None, page=None, infer_page=False, scope=None):
     """Queue a revision. `page` (1-based) limits it to that page; without it the whole CIM is in scope and the
@@ -304,6 +308,9 @@ def request_revision(deal, instruction, user, category=None, page=None, infer_pa
     instruction = (instruction or '').strip()
     if len(instruction) < 5:
         raise CimError('Describe the change in a few words')
+    if PICTURE_REQUEST.search(instruction):
+        raise CimError('Revisions change the text. To change a picture, open Images and replace or remove it (a new '
+                       'version is built); to change how a page reads, describe the text.')
     if category and category not in CATEGORY_NAMES:
         raise CimError(f'category must be one of: {", ".join(CATEGORY_NAMES)}')
     if scope and scope not in SCOPE_VALUES:
@@ -485,7 +492,7 @@ def queue_autodraft(deal):
 
 def draft_pages(plan):
     """The page fields of a composition plan (its reasons and source counts stay out of the CIM)."""
-    fields = ('key', 'title', 'section', 'layout', 'body', 'blocks')
+    fields = ('key', 'title', 'section', 'layout', 'body', 'blocks', 'points', 'snapshot', 'sources_note')
     return [{k: p[k] for k in fields if k in p} for p in plan['pages']]
 
 

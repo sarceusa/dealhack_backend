@@ -1,6 +1,7 @@
 """Durable job lifecycle. Each job kind has a registered handler; a kind without one fails CLOSED (blocked)."""
 import logging
 import threading
+from contextlib import contextmanager
 from datetime import timedelta
 
 from celery import shared_task
@@ -22,7 +23,7 @@ HANDLERS = {}
 # Kinds too slow to run inside a web request (seconds to minutes: rendering, AI calls that wait out rate limits).
 SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring', 'cim_write', 'cim_autodraft', 'cim_editor_review',
               'listing_write', 'interview_review',
-              'unsplash_download'}  # never holds up "Use this photo" while Unsplash answers (D52)
+              'unsplash_download', 'voice_transcribe'}  # never holds up "Use this photo" while Unsplash answers (D52)
 
 
 class JobBlocked(Exception):
@@ -40,9 +41,25 @@ def handler(kind):
     return register
 
 
+_local = threading.local()
+
+
+@contextmanager
+def in_foreground():
+    """Jobs enqueued inside run here and now (the scheduler process: a background thread would die with it)."""
+    before = getattr(_local, 'foreground', False)
+    _local.foreground = True
+    try:
+        yield
+    finally:
+        _local.foreground = before
+
+
 def enqueue(job):
     """Run now (JOBS_INLINE) or hand to Celery after the surrounding transaction commits."""
     if settings.JOBS_INLINE:
+        if getattr(_local, 'foreground', False):
+            return run_job.run(str(job.id))
         if job.kind in SLOW_KINDS and getattr(settings, 'JOBS_INLINE_BACKGROUND', False):
             transaction.on_commit(lambda: _start_thread(str(job.id)))
             return 'background'
@@ -86,12 +103,29 @@ def run_due(now=None, limit=RECOVER_LIMIT):
     from collateral.listings import remind_stale
 
     now = now or timezone.now()
-    result = {'reminders': 0, 'jobs': 0, 'errors': []}
+    result = {'reminders': 0, 'jobs': 0, 'calls': 0, 'errors': []}
     try:
         result['reminders'] = remind_stale(now)
     except Exception as exc:  # noqa: BLE001 - logged and reported; the job recovery still runs
         log.exception('Scheduled listing reminders failed')
         result['errors'].append(f'reminders: {type(exc).__name__}: {exc}')
+    try:  # brokers' Fathom calls (deals.fathom): a Fathom problem never stops the rest
+        from deals.fathom import sync_due
+
+        with in_foreground():  # an automatic deal folder's interview job runs in this process, not a dying thread
+            result['calls'], errors = sync_due(now)
+        result['errors'] += errors
+    except Exception as exc:  # noqa: BLE001 - logged and reported; the job recovery still runs
+        log.exception('Scheduled Fathom sync failed')
+        result['errors'].append(f'fathom: {type(exc).__name__}: {exc}')
+    if getattr(settings, 'QA_AGENT_ENABLED', False):
+        try:  # OPS-03/04/06: daily QA checks, incidents, the developer agent's proposals, post-deploy verification
+            from operations.qa_agent import scheduled
+
+            scheduled(now)
+        except Exception as exc:  # noqa: BLE001 - logged and reported; the job recovery still runs
+            log.exception('Scheduled QA agent failed')
+            result['errors'].append(f'qa: {type(exc).__name__}: {exc}')
     lost = Job.objects.filter(status=Job.Status.QUEUED, updated_at__lt=now - QUEUED_AFTER).order_by('updated_at')
     ids = list(lost.values_list('id', flat=True)[:limit])
     ids += list(stalled_jobs(now).order_by('updated_at').values_list('id', flat=True)[:limit - len(ids)])
@@ -159,4 +193,4 @@ def register_handlers():
     """Import modules that register handlers (called from AppConfig.ready)."""
     from collateral import cim, editor, listing_writer, stock, writer  # noqa: F401
     from interviews import editorial, prefill, tailoring  # noqa: F401
-    from operations import email  # noqa: F401
+    from operations import email, voice  # noqa: F401

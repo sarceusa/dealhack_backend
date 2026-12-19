@@ -97,6 +97,7 @@ class StoredFileCategory(models.TextChoices):
     LISTING = 'listing', 'Listing'
     ADMIN_FORM = 'admin_form', 'Admin form'
     QA_PACK = 'qa_pack', 'Buyer Q&A pack'
+    VOICE_NOTE = 'voice_note', 'Voice note'
 
 
 class StoredFile(BaseModel):
@@ -272,3 +273,105 @@ class FinancialLine(BaseModel):
 
     def __str__(self):
         return f'{self.period_label} {self.metric} {self.amount}'
+
+
+class FathomConnection(BaseModel):
+    """A broker's own Fathom account (Preferences > Connections): their API key, kept encrypted, and the webhook
+    DealHack set up in it. A key sees only that broker's calls, so each broker connects their own."""
+
+    user = models.OneToOneField(USER, on_delete=models.CASCADE, related_name='fathom')
+    key_encrypted = models.TextField()
+    webhook_id = models.CharField(max_length=100, null=True, blank=True)
+    webhook_secret_encrypted = models.TextField(null=True, blank=True)
+    auto_create = models.BooleanField(default=False)  # a new seller call with no matching deal becomes a deal folder
+    # The broker's own email domains (their brokerage, the Fathom recorder's): people there are colleagues, never the seller.
+    team_domains = models.JSONField(default=list, blank=True)
+    # A sync cut off at MAX_PAGES: {'since', 'started', 'cursor'}; the next run continues from the cursor.
+    sync_state = models.JSONField(default=dict, blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=300, null=True, blank=True)
+
+    class Meta:
+        db_table = 'deals_fathom_connection'
+        db_table_comment = "A broker's own Fathom connection: encrypted API key and webhook."
+
+
+class CallRecordState(models.TextChoices):
+    NEW = 'new', 'New'  # no deal yet: waits on the Meetings page
+    FILED = 'filed', 'Filed to a deal'
+    DISMISSED = 'dismissed', 'Not a seller call'
+
+
+class CallRecord(BaseModel):
+    """One Fathom call of a broker: its details, summary and transcript, and the deal it was filed to."""
+    State = CallRecordState
+
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='calls')
+    deal = models.ForeignKey(Deal, on_delete=models.SET_NULL, null=True, blank=True, related_name='calls')
+    recording_id = models.BigIntegerField()
+    title = models.CharField(max_length=300)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    invitees = models.JSONField(default=list, blank=True)
+    summary = models.TextField(null=True, blank=True)
+    transcript = models.TextField(null=True, blank=True)
+    share_url = models.CharField(max_length=1000, null=True, blank=True)
+    state = models.CharField(max_length=20, choices=CallRecordState.choices, default=CallRecordState.NEW)
+
+    class Meta:
+        db_table = 'deals_call_record'
+        db_table_comment = "A broker's Fathom call and the deal it was filed to."
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'recording_id'], name='call_unique_per_user'),
+            in_choices('state', CallRecordState, 'call_state_valid'),
+        ]
+        indexes = [models.Index(fields=['user', 'state', 'started_at'], name='call_user_state_idx')]
+
+    def __str__(self):
+        return self.title
+
+
+class CallConnection(BaseModel):
+    """A broker's own Google or Microsoft account (Preferences > Calls & calendars, D81), so a booking can create a
+    Google Meet or Teams meeting on their calendar. The tokens are kept encrypted and never sent to the client. Zoom
+    has no row: it is the company's account, set up once in the server settings."""
+
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='call_connections')
+    provider = models.CharField(max_length=20)  # google | microsoft
+    account_email = models.CharField(max_length=254, blank=True, default='')
+    access_token_encrypted = models.TextField()
+    refresh_token_encrypted = models.TextField(blank=True, default='')
+    expires_at = models.DateTimeField()
+    last_error = models.CharField(max_length=300, blank=True, default='')
+
+    class Meta:
+        db_table = 'deals_call_connection'
+        db_table_comment = "Brokers' own Google or Microsoft accounts, used to create meetings with a call link."
+        constraints = [models.UniqueConstraint(fields=['user', 'provider'], name='call_connection_user_provider')]
+
+
+class MeetingBooking(BaseModel):
+    """A call the broker booked with a seller on the Meetings page (D69); the seller gets an .ics invitation."""
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='meeting_bookings')
+    deal = models.ForeignKey(Deal, on_delete=models.SET_NULL, null=True, blank=True, related_name='meeting_bookings')
+    title = models.CharField(max_length=200)
+    attendee_name = models.CharField(max_length=200, blank=True, default='')
+    attendee_email = models.EmailField(max_length=254)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    link = models.CharField(max_length=1000, blank=True, default='')
+    notes = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, default='scheduled')  # scheduled | cancelled
+    uid = models.CharField(max_length=120, unique=True)
+    sequence = models.IntegerField(default=0)
+    invited_at = models.DateTimeField(null=True, blank=True)
+    # Fathom's recording of this meeting, once it arrives (D71): matched by the seller's email and the start time.
+    call = models.OneToOneField(CallRecord, on_delete=models.SET_NULL, null=True, blank=True, related_name='booking')
+    # The call service that made the meeting (D81): zoom, google, microsoft, or link (pasted by the broker).
+    provider = models.CharField(max_length=20, default='link')
+    external_id = models.CharField(max_length=200, blank=True, default='')
+
+    class Meta:
+        db_table = 'deals_meeting_booking'
+        db_table_comment = 'Calls booked with sellers from the Meetings page.'
+        indexes = [models.Index(fields=['user', 'starts_at'], name='booking_user_start_idx')]

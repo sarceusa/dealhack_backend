@@ -85,10 +85,15 @@ def _article(word):
 
 
 def _summary_body(deal):
-    description = ' '.join((deal.description or '').split())
+    from deals.fathom import clean_summary
+
+    description = clean_summary(deal.description) if re.search(r'\]\(|fathom\.video|\\[^\w\s]|^#', deal.description or '', re.M) \
+        else ' '.join((deal.description or '').split())
     if description and description[-1] not in '.!?':
         description += '.'
-    parts = [f'{deal.company_name} is {_article(deal.industry)} {deal.industry} business. {description}'.strip()]
+    known = (deal.industry or '').strip() and deal.industry.strip().lower() != 'other'
+    opener = f'{deal.company_name} is {_article(deal.industry)} {deal.industry} business. ' if known else ''
+    parts = [f'{opener}{description}'.strip()]
     if deal.website:
         parts.append(f'Website: {deal.website}.')
     if deal.price_type == 'open':
@@ -96,6 +101,19 @@ def _summary_body(deal):
     elif deal.asking_price:
         parts.append(f'Asking price: {_money(deal.asking_price)}.')
     return ' '.join(parts)
+
+
+def sources_note(items, limit=4):
+    """'Sources: a.com; b.org' from research findings' addresses (the site names, www. left out), for the page's
+    footnote; '' when none has an address."""
+    from urllib.parse import urlsplit
+
+    hosts = []
+    for item in items:
+        host = (urlsplit(str(getattr(item, 'source_url', '') or '')).hostname or '').removeprefix('www.')
+        if host and host not in hosts:
+            hosts.append(host)
+    return f"Sources: {'; '.join(hosts[:limit])}" if hosts else ''
 
 
 def compose(deal):

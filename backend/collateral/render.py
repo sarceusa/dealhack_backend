@@ -82,12 +82,17 @@ def _kill_tree(process):
 
 
 def pptx_to_pdf(pptx_bytes, timeout=300):
+    return to_pdf(pptx_bytes, '.pptx', timeout)
+
+
+def to_pdf(data, suffix, timeout=300):
+    """An office document (.pptx, .docx) converted to PDF by LibreOffice."""
     binary = soffice_path()
     if not binary:
         raise RenderUnavailable('LibreOffice is not installed on this server, so the PDF and page images cannot be rendered.')
     with tempfile.TemporaryDirectory() as work, _profile() as profile:
-        source = Path(work) / 'deck.pptx'
-        source.write_bytes(pptx_bytes)
+        source = Path(work) / f'deck{suffix}'
+        source.write_bytes(data)
         process = subprocess.Popen([binary, f'-env:UserInstallation={profile}', '--headless', '--norestore',
                                     '--convert-to', 'pdf', '--outdir', work, str(source)],
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)

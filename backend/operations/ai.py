@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from contextlib import contextmanager
 from decimal import Decimal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.db.models import Sum
@@ -65,6 +66,17 @@ def quick_calls():
         _QUICK.reset(token)
 
 
+def _mock_chat(request):
+    """Deal chat stand-in: quotes the best source and cites it; a change request becomes a CIM suggestion."""
+    sources = request.get('sources') or []
+    first = sources[0] if sources else None
+    answer = f"From {first['label']}: {first['text'][:160]} [{first['n']}]" if first else 'The deal has no sources on this yet.'
+    question = request.get('question') or ''
+    change = re.search(r'\b(change|rewrite|update|revise|edit)\b', question, re.I)
+    return {'answer': answer, 'citations': [first['n']] if first else [],
+            'revision': {'target': 'cim', 'instruction': question} if change else None}
+
+
 def extract_json(text):
     """The JSON object or array in a model reply. Tolerates ```json fences and a short preamble or epilogue;
     raises ValueError when there is no JSON."""
@@ -100,8 +112,15 @@ def _mock_page(data):
     title = data['page']['title']
     first = re.split(r'(?<=[.!?])\s', paragraphs[0])[0].rstrip('.!?') if paragraphs else title
     headline = first if len(first) <= 100 else first[:100].rsplit(' ', 1)[0]
-    return {'headline': headline or title, 'paragraphs': paragraphs or [title], 'bullets': [],
-            'sources': [r['id'] for r in data.get('research', [])]}
+    reply = {'headline': headline or title, 'paragraphs': paragraphs or [title], 'bullets': [],
+             'sources': [r['id'] for r in data.get('research', [])]}
+    if data['page'].get('format') == 'points':  # numbered points made of the facts, three at least
+        sentences = [s for t in texts for s in re.split(r'(?<=[.!?])\s+', ' '.join(str(t).split())) if s]
+        sentences = (sentences or [title]) * 3
+        reply['points'] = [{'title': ' '.join(s.rstrip('.!?').split()[:6]),
+                            'text': ' '.join(s.split()[:data['page'].get('wordsPerPoint', 30)])} for s in sentences[:3]]
+        reply['paragraphs'] = []
+    return reply
 
 
 def _mock_edit(data):
@@ -209,12 +228,7 @@ def _mock_fix(data):
     return {'pages': pages}
 
 
-IMAGE_TOKENS = 2048  # what one image counts as (Groq's vision models), for routing, limits and cost estimates
-
-
-def groq_name(model):
-    """The Groq model a row calls: GROQ_MODEL renames the text model; a vision row always keeps its own name."""
-    return model.name if model.supports_images else (settings.GROQ_MODEL or model.name)
+IMAGE_TOKENS = 2048  # what one image counts as, for routing, limits and cost estimates
 
 
 def _check_images(model, images):
@@ -273,6 +287,12 @@ class MockProvider:
             text = json.dumps(_mock_review(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'cim_editor_fix':
             text = json.dumps(_mock_fix(json.loads(prompt.split('\n', 1)[1])))
+        elif task_type == 'dev_diagnosis':
+            text = json.dumps({'cause': 'int() is given text that is not a number.', 'reproduce': 'Run the job with a non-numeric value.',
+                               'patch': 'Validate the value before int() and fail with a plain message.', 'test': 'A job given "abc" fails with that message.',
+                               'risk': 'Low.'})
+        elif task_type == 'deal_chat':
+            text = json.dumps(_mock_chat(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'research_website':
             text = json.dumps({'findings': [], 'topics': []})  # never invents research
         elif task_type in WEB_SEARCH_TASKS:
@@ -306,30 +326,15 @@ class AnthropicProvider:
         return text, usage.get('input_tokens', 0), usage.get('output_tokens', 0)
 
 
-RATE_LIMITED = ("The free AI plan's rate limit was reached. Try again in a few minutes "
-                "(or tomorrow if today's limit is used up).")
-# Tasks that search the web (Groq's browser search, GPT-OSS models only). Their reply text is a JSON envelope
-# {"reply": the model's text, "pages": [{"url", "text"}]} holding the pages it opened, so quotes can be checked.
+# Tasks that search the web (OpenAI's web_search tool, Responses API). Their reply text is a JSON envelope
+# {"reply": the model's text, "pages": [{"url", "text": ""}]} naming the pages the search found and cited; the server
+# reads the cited pages itself to check quotes (deals.auto_research).
 WEB_SEARCH_TASKS = {'research_industry'}
-
-
-def opened_pages(message):
-    """[{url, text}] of the pages a browser-search reply opened. Search result lists carry no page text; a page
-    opened in several parts is joined."""
-    pages = {}
-    for tool in message.get('executed_tools') or []:
-        results = (tool.get('search_results') or {}).get('results') or [] if isinstance(tool, dict) else []
-        for result in results:
-            url, content = str(result.get('url') or ''), str(result.get('content') or '').strip()
-            if url.startswith(('http://', 'https://')) and content:
-                pages[url] = f'{pages[url]}\n{content}' if url in pages else content
-    return [{'url': url, 'text': text} for url, text in pages.items()]
-# Groq's firewall (Cloudflare) refuses Python's default "Python-urllib" user agent with 403 "error code: 1010".
 USER_AGENT = 'DealHack/1.0'
 
 
 def _retry_after(error):
-    """Seconds to wait before retrying a 429/503: Retry-After, else Groq's reset headers ("7.66s", "2m59.5s")."""
+    """Seconds to wait before retrying a 429/503: Retry-After, else the rate-limit reset headers ("7.66s", "2m59.5s")."""
     headers = error.headers or {}
     for name in ('retry-after', 'x-ratelimit-reset-tokens', 'x-ratelimit-reset-requests'):
         value = str(headers.get(name) or '').strip()
@@ -357,57 +362,94 @@ def _error_detail(error):
     return str(detail.get('code') or ''), str(detail.get('message') or '')
 
 
-class OpenAICompatibleProvider:
-    """Chat Completions adapter for OpenAI-compatible APIs (Groq). Every task asks for a JSON object.
-
-    Free-tier limits are small, so in a background job a 429/503 is waited out (Retry-After, at most 60 s, at most 3
-    times) before the call is blocked with a clear message; inside a web request (quick_calls) it blocks at once.
-    Key, model and request-size problems block at once: retrying them cannot help. A reply cut off at the token
-    limit raises TruncatedReply.
-    """
+class OpenAIProvider:
+    """OpenAI, the only AI service (the client's key, D53/D77). Every task asks Chat Completions for a JSON object,
+    except web research (WEB_SEARCH_TASKS), which uses the Responses API with the web_search tool. The models are
+    reasoning models: they take a token limit and a reasoning effort instead of a temperature; the CIM tasks reason
+    more (EFFORT). A 429/503 in a background job is waited out (Retry-After, at most MAX_WAITS times); inside a web
+    request (quick_calls) it blocks at once. Key and model problems block at once. A reply cut off at the token limit
+    raises TruncatedReply."""
     MAX_WAITS = 3
-    MAX_TOKENS = {'interview_tailoring': 1200, 'interview_prefill': 3000, 'cim_revision': 6000, 'cim_revision_scope': 400,
-                  'research_website': 2500, 'research_industry': 3000, 'cim_write': 3000, 'interview_edit': 3000,
-                  'cim_editor_review': 2500, 'cim_editor_fix': 3500, 'listing_write': 4000, 'listing_edit': 2500,
-                  'qa_draft': 3000, 'financial_extract': 2500,
-                  'interview_editor_review': 2000, 'cim_image_review': 2000}
+    # Output tokens per task; reasoning counts against them too.
+    MAX_TOKENS = {'interview_tailoring': 3600, 'interview_prefill': 9000, 'cim_revision': 18000, 'cim_revision_scope': 1200,
+                  'research_website': 7500, 'research_industry': 9000, 'cim_write': 9000, 'interview_edit': 9000,
+                  'cim_editor_review': 7500, 'cim_editor_fix': 10500, 'listing_write': 12000, 'listing_edit': 7500,
+                  'qa_draft': 9000, 'financial_extract': 7500,
+                  'interview_editor_review': 6000, 'cim_image_review': 6000}
+    EFFORT = {'cim_write': 'medium', 'cim_editor_fix': 'medium', 'cim_revision': 'medium'}
 
     def complete(self, model, system, prompt, task_type, images=None):
-        if not settings.GROQ_API_KEY:
-            raise AiBlocked('GROQ_API_KEY is not configured. Add the Groq API key to the server settings.')
+        if not settings.OPENAI_API_KEY:
+            raise AiBlocked('OPENAI_API_KEY is not configured. Add the OpenAI API key to the server settings.')
         _check_images(model, images)
-        name = groq_name(model)
-        web = task_type in WEB_SEARCH_TASKS
-        if web and not name.startswith('openai/gpt-oss'):
-            raise AiBlocked(f'Industry research needs web search, which Groq offers only for its GPT-OSS models; '
-                            f'"{name}" cannot search the web.')
-        payload = {
-            'model': name, 'temperature': 0.2, 'max_tokens': self.MAX_TOKENS.get(task_type, 2000),
-            'response_format': {'type': 'json_object'},
-            'messages': [{'role': 'system', 'content': system or 'You are a careful M&A analyst. Reply with JSON only.'},
-                         {'role': 'user', 'content': prompt}],
-        }
+        if task_type in WEB_SEARCH_TASKS:
+            return self.search(model, system, prompt, task_type)
+        content = prompt
         if images:
-            # Groq's vision examples send one user message; the instructions go first in its text, then the images.
-            text = f'{system}\n\n{prompt}' if system else prompt
-            payload['messages'] = [{'role': 'user', 'content': [{'type': 'text', 'text': text}] + [
+            content = [{'type': 'text', 'text': prompt}] + [
                 {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + base64.b64encode(image).decode()}}
-                for image in images]}]
-        if name.startswith('openai/gpt-oss'):
-            # Reasoning tokens count against max_tokens and the per-minute limit; "low" keeps the same answers.
-            payload['reasoning_effort'] = 'low'
-        if web:  # browser search: Groq runs the searches and page visits itself; it does not work with JSON mode
-            del payload['response_format']
-            payload.update(tools=[{'type': 'browser_search'}], tool_choice='required')
-        body = json.dumps(payload).encode()
+                for image in images]
+        body = json.dumps({
+            'model': model.name, 'response_format': {'type': 'json_object'},
+            'max_completion_tokens': self.MAX_TOKENS.get(task_type, 6000),
+            'reasoning_effort': self.EFFORT.get(task_type, 'low'),
+            'messages': [{'role': 'system', 'content': system or 'You are a careful M&A analyst. Reply with JSON only.'},
+                         {'role': 'user', 'content': content}],
+        }).encode()
+        data = self.post('chat/completions', body, model, timeout=180)
+        choice = (data.get('choices') or [{}])[0]
+        if choice.get('finish_reason') == 'length':
+            raise TruncatedReply('the reply was cut off at the token limit')
+        usage = data.get('usage') or {}
+        return ((choice.get('message') or {}).get('content') or ''), usage.get('prompt_tokens', 0), \
+            usage.get('completion_tokens', 0)
+
+
+    def search(self, model, system, prompt, task_type):
+        """Web research through the Responses API: the model searches and cites pages. Returns the envelope
+        {"reply", "pages"}; pages are the cited and found addresses (tracking parameters removed), without text."""
+        body = json.dumps({
+            'model': model.name, 'instructions': system or 'You are a careful M&A analyst.', 'input': prompt,
+            'tools': [{'type': 'web_search'}], 'include': ['web_search_call.action.sources'],
+            'max_output_tokens': self.MAX_TOKENS.get(task_type, 9000),
+            'reasoning': {'effort': self.EFFORT.get(task_type, 'low')},
+        }).encode()
+        data = self.post('responses', body, model, timeout=300)
+        if data.get('status') == 'incomplete' and (data.get('incomplete_details') or {}).get('reason') == 'max_output_tokens':
+            raise TruncatedReply('the reply was cut off at the token limit')
+        texts, urls = [], []
+        for item in data.get('output') or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get('type') == 'message':
+                for part in item.get('content') or []:
+                    if isinstance(part, dict) and part.get('type') == 'output_text':
+                        texts.append(part.get('text') or '')
+                        urls += [a.get('url') for a in part.get('annotations') or []
+                                 if isinstance(a, dict) and a.get('type') == 'url_citation']
+            elif item.get('type') == 'web_search_call':
+                action = item.get('action') or {}
+                urls += [source.get('url') for source in action.get('sources') or [] if isinstance(source, dict)]
+                urls.append(action.get('url'))  # a page the search opened
+        pages, seen = [], set()
+        for url in urls:
+            url = clean_url(url)
+            if url and url not in seen:
+                seen.add(url)
+                pages.append({'url': url, 'text': ''})
+        usage = data.get('usage') or {}
+        return (json.dumps({'reply': ''.join(texts), 'pages': pages}), usage.get('input_tokens', 0),
+                usage.get('output_tokens', 0))
+
+    def post(self, path, body, model, timeout):
+        """The JSON answer of one OpenAI API call; a busy service is waited out in background jobs."""
         for wait in range(self.MAX_WAITS + 1):
-            request = urllib.request.Request(f'{settings.GROQ_API_BASE}/chat/completions', data=body, method='POST',
-                                             headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}',
+            request = urllib.request.Request(f'{settings.OPENAI_API_BASE}/{path}', data=body, method='POST',
+                                             headers={'Authorization': f'Bearer {settings.OPENAI_API_KEY}',
                                                       'Content-Type': 'application/json', 'User-Agent': USER_AGENT})
             try:
-                with urllib.request.urlopen(request, timeout=150 if web else 60) as response:
-                    data = json.loads(response.read())
-                break
+                with urllib.request.urlopen(request, timeout=timeout) as response:
+                    return json.loads(response.read())
             except urllib.error.HTTPError as error:
                 if error.code in (429, 503) and wait < self.MAX_WAITS and not _QUICK.get():
                     _alive(_JOB.get())
@@ -415,44 +457,86 @@ class OpenAICompatibleProvider:
                     continue
                 code, message = _error_detail(error)
                 if error.code in (429, 503):
-                    raise AiBlocked(RATE_LIMITED) from error
-                if error.code == 401:
-                    raise AiBlocked('Groq refused the API key. Check GROQ_API_KEY in the server settings.') from error
-                if error.code == 403:
-                    raise AiBlocked(f'Groq refused the request (HTTP 403{": " + message if message else ""}). '
-                                    'Check that this server may reach Groq (region or firewall).') from error
+                    raise AiBlocked('OpenAI is busy or the account reached its rate or spending limit. Try again in '
+                                    'a few minutes, or check the limits in the OpenAI dashboard.') from error
+                if error.code in (401, 403):
+                    raise AiBlocked('OpenAI refused the API key. Check OPENAI_API_KEY in the server settings.') from error
                 if error.code == 404 or code == 'model_not_found':
-                    raise AiBlocked(f'Groq has no model "{name}". Set GROQ_MODEL to a model listed by '
-                                    '`manage.py ai_check`.') from error
+                    raise AiBlocked(f'OpenAI has no model "{model.name}" for this key. Run `manage.py ai_check` and '
+                                    'correct the model name in the Django admin (AI models).') from error
                 if error.code == 413:
-                    raise AiBlocked('The request is larger than the free AI plan allows at once.') from error
-                raise RuntimeError(f'Groq error {error.code}: {message or code or error.reason}') from error
-        choice = (data.get('choices') or [{}])[0]
-        if choice.get('finish_reason') == 'length':
-            raise TruncatedReply('the reply was cut off at the token limit')
-        message = choice.get('message') or {}
-        text = message.get('content') or ''
-        if web:
-            text = json.dumps({'reply': text, 'pages': opened_pages(message)})
-        usage = data.get('usage') or {}
-        return text, usage.get('prompt_tokens', 0), usage.get('completion_tokens', 0)
+                    raise AiBlocked('The request is larger than OpenAI accepts at once.') from error
+                raise RuntimeError(f'OpenAI error {error.code}: {message or code or error.reason}') from error
+        raise AiBlocked('OpenAI stayed busy. Try again in a few minutes.')
 
 
-def groq_models():
-    """Model ids the configured Groq key can use (manage.py ai_check)."""
-    request = urllib.request.Request(f'{settings.GROQ_API_BASE}/models',
-                                     headers={'Authorization': f'Bearer {settings.GROQ_API_KEY}', 'User-Agent': USER_AGENT})
+def clean_url(url):
+    """A web address without the tracking parameters a search adds (utm_source=openai) and without its fragment."""
+    url = str(url or '').strip()
+    if not url.startswith(('http://', 'https://')):
+        return ''
+    parts = urlsplit(url)
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not k.lower().startswith('utm_')])
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, query, ''))
+
+def generate_image(prompt, landscape=True, deal=None, job=None, task_type='image_generate'):
+    """JPEG bytes of an image OpenAI generates from `prompt` (OPENAI_IMAGE_MODEL), landscape or portrait, recorded as
+    an AiCall at OPENAI_IMAGE_USD against an inactive AiModel row naming the image model. AiBlocked when OpenAI is not
+    set up."""
+    import io
+    from types import SimpleNamespace
+
+    from PIL import Image
+
+    if 'openai' not in settings.AI_PROVIDERS_ENABLED or not settings.OPENAI_API_KEY:
+        raise AiBlocked('Image generation needs OpenAI (AI_PROVIDERS_ENABLED=openai and OPENAI_API_KEY).')
+    name = settings.OPENAI_IMAGE_MODEL
+    body = json.dumps({'model': name, 'prompt': prompt, 'size': '1536x1024' if landscape else '1024x1536', 'n': 1}).encode()
+    data = OpenAIProvider().post('images/generations', body, SimpleNamespace(name=name), timeout=300)
+    item = (data.get('data') or [{}])[0]
+    if item.get('b64_json'):
+        raw = base64.b64decode(item['b64_json'])
+    elif item.get('url'):
+        with urllib.request.urlopen(urllib.request.Request(item['url'], headers={'User-Agent': USER_AGENT}), timeout=60) as response:
+            raw = response.read(20 * 1024 * 1024)
+    else:
+        raise RuntimeError('OpenAI returned no image')
+    with Image.open(io.BytesIO(raw)) as image:
+        out = io.BytesIO()
+        image.convert('RGB').save(out, 'JPEG', quality=90)
+    model, _ = AiModel.objects.get_or_create(provider='openai', name=name, defaults={
+        'tier': 'premium', 'allows_confidential': True, 'is_active': False,  # never routed to for text tasks
+        'benchmarks': {'image_generation': True}})
+    AiCall.objects.create(job=job, deal=deal, organization=deal.organization if deal else None, model=model,
+                          agent='pictures', task_type=task_type, input_tokens=max(1, len(prompt) // 4), output_tokens=0,
+                          cost_usd=Decimal(str(settings.OPENAI_IMAGE_USD)), succeeded=True,
+                          routing_reason=f'image generation with {name}')
+    return out.getvalue()
+
+
+def openai_models():
+    """Model ids the configured OpenAI key can use (manage.py ai_check)."""
+    request = urllib.request.Request(f'{settings.OPENAI_API_BASE}/models',
+                                     headers={'Authorization': f'Bearer {settings.OPENAI_API_KEY}', 'User-Agent': USER_AGENT})
     with urllib.request.urlopen(request, timeout=30) as response:
         data = json.loads(response.read())
     return sorted(item.get('id', '') for item in data.get('data', []) if item.get('id'))
 
 
-PROVIDERS = {'mock': MockProvider, 'anthropic': AnthropicProvider, 'groq': OpenAICompatibleProvider}
+# OpenAI is the only AI service (D77); a provider named in AI_PROVIDERS_ENABLED without an adapter here (such as the
+# retired "groq") is never called.
+PROVIDERS = {'mock': MockProvider, 'anthropic': AnthropicProvider, 'openai': OpenAIProvider}
+# Providers that can run a task needing web search (WEB_SEARCH_TASKS): OpenAI's web_search tool.
+WEB_SEARCH_PROVIDERS = {'openai', 'mock'}
+# The quality a task asks for (AiModel.benchmarks scores): writing and fixing the CIM take the most capable model, its
+# reviews the mid one; everything else the cheapest. When no enabled model reaches it, the best there is runs the task.
+TASK_MIN_SCORE = {'deal_chat': 0.88, 'cim_write': 0.95, 'cim_editor_fix': 0.95, 'cim_revision': 0.95, 'cim_editor_review': 0.88,
+                  'cim_image_review': 0.88}
 
 
 # ---- routing -----------------------------------------------------------------------------------
 
-PROVIDER_KEYS = {'groq': 'GROQ_API_KEY', 'anthropic': 'ANTHROPIC_API_KEY'}
+PROVIDER_KEYS = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
 
 
 def integration_status():
@@ -463,7 +547,10 @@ def integration_status():
             continue
         model = AiModel.objects.filter(provider=provider, is_active=True).order_by('created_at').first()
         if model is not None:
-            name = groq_name(model) if provider == 'groq' else model.name
+            name = model.name
+            if provider == 'openai':  # the cheapest model is what most work runs on; name the CIM model too
+                top = AiModel.objects.filter(provider=provider, is_active=True).order_by('-output_usd_per_mtok').first()
+                name = model.name if top is None or top.id == model.id else f'{name}; CIM: {top.name}'
             return {'configured': True, 'provider': provider, 'model': name}
     return {'configured': False, 'provider': 'mock' if 'mock' in settings.AI_PROVIDERS_ENABLED else '', 'model': ''}
 
@@ -476,15 +563,20 @@ def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, image
     low, high = TIER_ORDER.index(min_tier), TIER_ORDER.index(max_tier)
     rows = []
     found = AiModel.objects.filter(is_active=True, provider__in=settings.AI_PROVIDERS_ENABLED)
+    enabled = list(settings.AI_PROVIDERS_ENABLED)
     for model in found.filter(supports_images=True) if images else found:
         if model.provider not in PROVIDERS or not low <= TIER_ORDER.index(model.tier) <= high:
             continue  # a row for a provider without an adapter can never be called
+        if task_type in WEB_SEARCH_TASKS and model.provider not in WEB_SEARCH_PROVIDERS:
+            continue  # this provider cannot search the web here
         score = model.benchmarks.get(task_type, model.benchmarks.get('*'))
         rows.append({
             'model': model, 'approved': True, 'benchmarks': {task_type: score} if score is not None else {},
             # allows_confidential means the contract forbids training on inputs and retention is approved.
             'contract_prohibits_training_on_inputs': model.allows_confidential, 'data_retention_approved': model.allows_confidential,
-            'estimated_task_cost': (TIER_ORDER.index(model.tier), estimate_cost(model, prompt_tokens, prompt_tokens)),
+            # Providers in the order AI_PROVIDERS_ENABLED lists them, then the cheapest tier, then the cheapest model.
+            'estimated_task_cost': (enabled.index(model.provider), TIER_ORDER.index(model.tier),
+                                    estimate_cost(model, prompt_tokens, prompt_tokens)),
         })
     return rows
 
@@ -492,6 +584,17 @@ def candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, image
 def ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens, images=False):
     """All compliant models, cheapest tier first (escalation order); with images, only models that can see them."""
     pool = candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, images)
+    if not any(p in PROVIDERS for p in settings.AI_PROVIDERS_ENABLED):
+        raise AiBlocked('No AI service is set up on this server: set AI_PROVIDERS_ENABLED=openai (with OPENAI_API_KEY) '
+                        'and restart the server.')
+    wanted = max(min_score, TASK_MIN_SCORE.get(task_type, 0.0))
+    if wanted > min_score:
+        try:
+            choose_model(task_type, pool, minimum_score=wanted, confidential=confidential)
+            min_score = wanted  # a model good enough for this task is enabled: use it (and better ones only)
+        except NoCompliantModel:  # none is: the best model there is runs the task
+            scores = [c['benchmarks'][task_type] for c in pool if task_type in c['benchmarks']]
+            min_score = max([min_score] + [s for s in scores if s < wanted])
     ordered = []
     while pool:
         try:

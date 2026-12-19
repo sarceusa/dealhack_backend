@@ -65,6 +65,7 @@ def backend_env():
         'DJANGO_ALLOWED_HOSTS': '127.0.0.1,localhost', 'DJANGO_CSRF_TRUSTED_ORIGINS': APP, 'FRONTEND_ORIGIN': APP,
         # Mock AI only: no external AI service, whatever the project's .env says (settings read .env with setdefault).
         'AI_PROVIDERS_ENABLED': 'mock', 'GROQ_API_KEY': '', 'ANTHROPIC_API_KEY': '', 'AI_RESEARCH': '0',
+        'CIM_AUTO_PICTURES': '0', 'UNSPLASH_ACCESS_KEY': '',  # no outside photo service from a test run
         'JOBS_INLINE': '1', 'JOBS_INLINE_BACKGROUND': '1', 'CIM_AUTODRAFT': '1', 'LISTING_AUTODRAFT': '1',
         'RUN_SCHEDULER': '0', 'EMAIL_BACKEND': 'django.core.mail.backends.filebased.EmailBackend',
         'EMAIL_FILE_PATH': str(OUT / 'mail'), 'EMAIL_DELIVERS': '1', 'PYTHONIOENCODING': 'utf-8',
@@ -189,7 +190,7 @@ def main():
         print(f'Creating {DB} …', flush=True)
         database('create')
         manage('migrate', '--noinput')
-        manage('seed_demo', '--no-deals', '--password', password)
+        manage('seed_demo', '--no-deals', f'--password={password}')  # a password may start with '-'
         env = backend_env()
         backend = start([PYTHON, 'manage.py', 'runserver', f'127.0.0.1:{API_PORT}', '--noreload'], BACKEND, env,
                         open(OUT / 'logs' / 'backend.log', 'w'))
@@ -197,7 +198,7 @@ def main():
                    'E2E_VITE_CACHE': str(OUT / '.vite-cache')}
         npx = 'npx.cmd' if os.name == 'nt' else 'npx'
         web = start([npx, 'vite', '--config', 'vite.e2e.config.js'], CLIENT, web_env, open(OUT / 'logs' / 'vite.log', 'w'))
-        if not (wait_for(f'http://127.0.0.1:{API_PORT}/api/auth/me') and wait_for(APP)):
+        if not (wait_for(f'http://127.0.0.1:{API_PORT}/api/auth/me') and wait_for(APP, 300)):  # a busy machine can take minutes to start Vite
             sys.exit('The servers did not start; see e2e/out/logs.')
         flow_env = {**os.environ, 'E2E_APP': APP, 'E2E_OUT': str(OUT), 'E2E_FIXTURES': str(HERE / 'fixtures'),
                     'E2E_BROKER': BROKER, 'E2E_ADMIN': ADMIN, 'E2E_PASSWORD': password}

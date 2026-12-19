@@ -199,6 +199,17 @@ class OutlineTest(OutlineTestBase):
         self.assertTrue(pages['executive-summary']['body'].startswith(
             'Acme Supplies is an E-commerce business. Sells supplies online. Website: acme.test.'), pages['executive-summary']['body'])
 
+    def test_an_unknown_business_type_and_a_pasted_call_summary_never_reach_the_summary(self):
+        self.make_ready()
+        Deal.objects.filter(id=self.deal_row.id).update(industry='Other', description=(
+            'Meeting Purpose [To explore a sale of the shop.](https://fathom.video/share/x?timestamp=2.0) '
+            'Key Takeaways - [Sells \\~40% online.](https://fathom.video/share/x?timestamp=9.0)'))
+        self.deal_row.refresh_from_db()
+        body = {p['key']: p for p in compose(self.deal_row)['pages']}['executive-summary']['body']
+        self.assertTrue(body.startswith('To explore a sale of the shop. Sells ~40% online.'), body)
+        for text in ('Other business', 'fathom.video', '](', 'Meeting Purpose', 'Key Takeaways'):
+            self.assertNotIn(text, body)
+
     def test_the_appendix_has_every_buyer_ready_answer_by_section_and_tables_for_table_and_chart_answers(self):
         self.make_ready()
         pages = compose(self.deal_row)['pages']

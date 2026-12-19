@@ -26,6 +26,10 @@ PUBLIC = {
     'api.views.password_reset': "checks Django's signed, expiring reset token",
     'api.views.not_connected': 'answers 501 for API paths that do not exist',
     'dealhack.views.healthz': "the host's health check; answers only that the server is up",
+    'api.fathom_views.fathom_webhook': "Fathom's new-call delivery; accepted only with a valid signature from the "
+                                       "connection's own webhook secret, at most 5 minutes old",
+    'api.fathom_views.call_connection_callback': 'where Google or Microsoft return the broker after consent; acts only on '
+                                                 "a signed state at most 10 minutes old naming the broker who started it",
 }
 # Signed-in views that read or change only the signed-in user's own records (each must use request.user).
 OWN_ACCOUNT = {
@@ -35,6 +39,18 @@ OWN_ACCOUNT = {
     'api.console_views.notifications_list': "the user's own notifications",
     'api.console_views.notifications_read': "marks the user's own notifications read",
     'api.console_views.user_settings': "the user's own preferences",
+    'api.fathom_views.fathom_connection': "the user's own Fathom connection (the key is never sent back)",
+    'api.fathom_views.call_services': "the call services the user can book with and their own connected accounts (no tokens)",
+    'api.fathom_views.call_connection': "connects or disconnects the user's own Google or Microsoft account",
+    'api.fathom_views.fathom_sync': "imports the user's own Fathom calls",
+    'api.fathom_views.meetings_list': "the user's own Fathom calls",
+    'api.fathom_views.meeting_dismiss': "hides one of the user's own calls",
+    'api.fathom_views.meeting_unfile': "takes one of the user's own calls off its deal",
+    'api.fathom_views.booking_create': "books a call in the user's own calendar (a deal is checked with get_deal)",
+    'api.fathom_views.booking_update': "changes one of the user's own booked calls",
+    'api.fathom_views.booking_cancel': "cancels one of the user's own booked calls",
+    'api.fathom_views.booking_ics': "the calendar file of one of the user's own booked calls",
+    'api.fathom_views.booking_resend': "sends one of the user's own failed meeting invitations again",
 }
 CHECKS = [
     ('owner', {'require_owner'}),

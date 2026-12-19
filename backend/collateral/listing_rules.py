@@ -155,6 +155,44 @@ def brand_opener(deal):
     return str(((deal.organization.listing_rules or {}) if deal.organization_id else {}).get('opener') or '').strip()
 
 
+SBA_CLAIMS = ('allowed', 'confirmed', 'never')
+SELLER_FINANCING_RE = re.compile(r'\bseller\b[^.\n]{0,40}\bfinanc|\bowner financ', re.I)
+
+
+def brand_marketing(deal):
+    """LST-09 (D66): organization.listing_rules['marketing']: sellerFinancingPhrase, sbaClaims (allowed | confirmed |
+    never), bannedPhrases, closingLine. Empty for a brand that has not set them."""
+    if not deal.organization_id:
+        return {}
+    return dict((deal.organization.listing_rules or {}).get('marketing') or {})
+
+
+def _marketing_issues(deal, marketplace, overview, everything, parts):
+    rules = brand_marketing(deal)
+    if not rules:
+        return []
+    brand, issues = deal.organization.name, []
+    for phrase in rules.get('bannedPhrases') or []:
+        if phrase and re.search(r'(?<![\w])' + re.escape(phrase) + r'(?![\w])', everything, re.I):
+            issues.append((True, f'{brand} listings never use "{phrase}"'))
+    sba = rules.get('sbaClaims') or 'allowed'
+    if sba == 'never' and SBA_RE.search(everything):
+        issues.append((True, f'{brand} listings do not claim SBA financing; remove the SBA wording'))
+    if (sba == 'confirmed' and 'marketplace' in parts and SBA_RE.search(marketplace)
+            and not str(overview.get('sbaFinancing') or '').strip()):
+        issues.append((True, f'{brand} claims SBA financing only when it is confirmed: fill in the Company Overview\'s '
+                             'SBA Financing section, or remove the SBA wording'))
+    if 'marketplace' in parts and marketplace.strip():
+        closing = str(rules.get('closingLine') or '').strip()
+        if closing and not _plain(marketplace).rstrip().endswith(_plain(closing)):
+            issues.append((True, f'Marketplace description must end with the {brand} closing sentence: "{closing}"'))
+        phrase = str(rules.get('sellerFinancingPhrase') or '').strip()
+        if phrase and SELLER_FINANCING_RE.search(marketplace) and _plain(phrase) not in _plain(marketplace):
+            issues.append((False, f'Warning: seller financing is mentioned; use the {brand} seller-financing phrase: '
+                                  f'"{phrase}"'))
+    return issues
+
+
 def _leaks(deal, text):
     hits = []
     for label, value in identifiers(deal):
@@ -287,6 +325,9 @@ def check(deal, data, parts=PARTS):
         issues += _title_issues(deal, titles)
         texts.append('\n'.join(titles.values()))
     everything = '\n'.join(texts)
+    issues += _marketing_issues(deal, marketplace, overview, everything, parts)
+    if any(blocking and 'SBA' in message for blocking, message in issues):  # the brand rule already says it
+        issues = [(b, m) for b, m in issues if b or 'mentions SBA financing' not in m]
     found = [w for w in fragments(deal) if re.search(r'(?<![\w])' + re.escape(w) + r'(?![\w])', everything, re.I)]
     if found:
         issues.append((False, f'Warning: part of the company name appears ({", ".join(found)}); make sure it does not identify the business'))

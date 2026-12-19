@@ -139,7 +139,7 @@ class AutoResearchTest(ApiTestBase):
         self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry', 'research_website'])
 
     def test_industry_research_that_cannot_run_is_reported_kept_facts_stay_and_it_is_tried_again(self):
-        outcome, _ = self.run_research(industry=AiBlocked("The free AI plan's rate limit was reached."))
+        outcome, _ = self.run_research(industry=AiBlocked("OpenAI's rate limit was reached."))
         self.assertIn('rate limit', outcome['message'])
         self.assertEqual(set(self.deal.research_items.values_list('statement', flat=True)), {TREATS, SHIPPING})
         _, read = self.run_research()
@@ -174,9 +174,29 @@ class AutoResearchTest(ApiTestBase):
         self.run_research(industry={'findings': [worth]}, industry_pages=pages)
         self.assertEqual(self.deal.research_items.get(topic='market').quote, 'The market was worth $9 billion in 2025')
 
+    def test_web_search_pages_without_text_are_read_by_the_server_before_the_quote_check(self):
+        cited = [{'url': 'https://market.test/report', 'text': ''}]
+        fetched = {'url': 'https://market.test/report', 'title': 'Report',
+                   'text': 'The US dog treat market grew 8% in 2025, led by online sales.'}
+        reply = {'findings': [dict(INDUSTRY_REPLY['findings'][0], url='https://market.test/report?utm_source=openai'),
+                              {'topic': 'market', 'statement': 'The market is worth $9 billion.',
+                               'quote': 'The market is worth $9 billion.', 'url': 'https://gone.test/page'}]}
+
+        def read_page(url):
+            if 'gone.test' in url:
+                raise auto_research.SiteError('gone.test could not be reached.')
+            return fetched
+
+        with mock.patch('deals.auto_research.read_page', side_effect=read_page) as reader:
+            self.run_research(industry=reply, industry_pages=cited)
+        self.assertEqual(sorted(c.args[0] for c in reader.call_args_list),
+                         ['https://gone.test/page', 'https://market.test/report'])  # each cited page once, tracking removed
+        market = self.deal.research_items.get(topic='market')
+        self.assertEqual((market.statement, market.source_url), (MARKET, 'https://market.test/report'))
+
     def test_research_needs_a_real_ai_provider_and_can_be_switched_off(self):
         self.assertFalse(auto_research.enabled())  # tests run on the development stand-in
-        with override_settings(AI_PROVIDERS_ENABLED=['groq'], GROQ_API_KEY='key'):
+        with override_settings(AI_PROVIDERS_ENABLED=['openai'], OPENAI_API_KEY='key'):
             self.assertTrue(auto_research.enabled())
             with override_settings(AI_RESEARCH=False):
                 self.assertFalse(auto_research.enabled())

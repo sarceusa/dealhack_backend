@@ -3,8 +3,8 @@ as standalone exhibits follow the "Rapid Radios" sample):
 
 - Letter, 0.7" margins (0.65" at the bottom), Aptos (Calibri where Aptos is missing). No cover page, no contents page
   and no running header; a centred footer on every page: "{mark} | Seller Interview Workbook | {company}".
-- Page 1 opens with a right-aligned title block (the brand mark, "Seller Interview Workbook") and a rule.
-  Seller help instructions are kept in the application UI, outside the exported document.
+- Page 1 opens with a right-aligned title block (the brand mark, "Seller Interview Workbook"), a rule, and the steps
+  for completing the workbook as grey paragraphs.
 - Numbered sections ("1. General Information"), some with a grey introduction. Questions (kind "question") are rows
   of a "Question / Diligence Topic | Seller Response" table with numbered questions ("1.2<tab>"); its header row
   repeats at the top of every page.
@@ -284,17 +284,18 @@ def _page_setup(document, book):
 
 
 def _title_block(document, book):
-    """Page 1, above the first section: brand mark and title on the right, then a rule.
-
-    Keep numbered instructional paragraphs out of the Word document so its heading matches the
-    client's minimal two-column reference. Seller instructions remain in the application UI.
-    """
+    """Page 1, above the first section: brand mark and title on the right, a rule, how to complete the workbook."""
     for text in (book['mark'], TITLE):
         document.add_paragraph(text, style='Workbook Title')
     rule = document.add_paragraph(style='Workbook Rule')
     borders = _element('w:pBdr')
     borders.append(_element('w:bottom', val='single', sz=12, space=1, color='auto'))
     _insert(rule._p.get_or_add_pPr(), borders, AFTER_BORDERS)
+    steps = book['steps']
+    for number, step in enumerate(steps, start=1):
+        line = document.add_paragraph(f'{number}. {step}', style='Workbook Step')
+        if number == len(steps):
+            line.paragraph_format.space_after = Pt(10)
 
 
 def _sections(interview):

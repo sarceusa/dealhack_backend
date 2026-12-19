@@ -248,6 +248,8 @@ def admin_membership(request, membership_id):
     if m is None:
         raise ApiError('Membership not found', status=404)
     data = read_json(request)
+    if data.get('brandId'):
+        return _move_membership(request, m, data['brandId'])
     role = data.get('role', m.role)
     active = bool(data.get('active', m.is_active))
     if role not in INVITE_ROLES:
@@ -277,6 +279,85 @@ def admin_membership(request, membership_id):
     return JsonResponse({'notice': notice})
 
 
+def _target_brand(brand_id):
+    org = Organization.objects.filter(id=brand_id).first() if _uuid(brand_id) else None
+    if org is None:
+        raise ApiError('Brand not found', status=404)
+    if not org.is_active:
+        raise ApiError(f'{org.name} is switched off; switch it on first', status=409)
+    return org
+
+
+def _uuid(value):
+    import uuid
+
+    try:
+        uuid.UUID(str(value))
+        return True
+    except ValueError:
+        return False
+
+
+def _owner_changes_access(request, person):
+    if user_role(request.user) != 'owner':
+        raise ApiError("Only the owner changes a person's brands", status=403)
+    if person.id == request.user.id:
+        raise ApiError('You cannot change your own access; ask another administrator or the owner', status=409)
+    if user_role(person) == 'owner':
+        raise ApiError("The owner's access is managed by the platform operator", status=409)
+
+
+def _move_membership(request, m, brand_id):
+    """D70: the owner moves one brand access of a person to another brand. A broker who still brokers deals in the old
+    brand is not moved (the deals stay with their brand): the owner adds the new brand instead."""
+    from deals.models import Deal
+
+    _owner_changes_access(request, m.user)
+    org = _target_brand(brand_id)
+    if org.id == m.organization_id:
+        return JsonResponse({'notice': 'Nothing changed.'})
+    name = m.user.full_name or m.user.email
+    if Membership.objects.filter(user=m.user, organization=org).exists():
+        raise ApiError(f'{name} already has access to {org.name}', status=409)
+    deals = Deal.objects.filter(broker=m.user, organization=m.organization).count()
+    if deals:
+        raise ApiError(f'{name} brokers {deals} deal{"s" if deals != 1 else ""} in {m.organization.name}, which stay with '
+                       f'that brand. Use Add brand access to give them {org.name} as well.', status=409)
+    if m.role == Membership.Role.ADMIN and m.is_active and not Membership.objects.filter(
+            organization=m.organization, role=Membership.Role.ADMIN, is_active=True).exclude(id=m.id).exists():
+        raise ApiError(f'{m.organization.name} must keep at least one active administrator', status=409)
+    before = m.organization
+    m.organization = org
+    m.save(update_fields=['organization', 'updated_at'])
+    log(request, 'user.brand_changed', org, 'user', m.user_id,
+        {'email': m.user.email, 'from': before.name, 'to': org.name, 'role': m.role})
+    return JsonResponse({'notice': f'{name} moved from {before.name} to {org.name}.'})
+
+
+@api_view('POST')
+def admin_user_memberships(request, user_id):
+    """D70: the owner gives a person access to another brand (broker or admin)."""
+    from accounts.models import User
+
+    require_owner(request)
+    person = User.objects.filter(id=user_id).first() if _uuid(user_id) else None
+    if person is None:
+        raise ApiError('Person not found', status=404)
+    _owner_changes_access(request, person)
+    data = read_json(request)
+    role = data.get('role') or Membership.Role.BROKER
+    if role not in INVITE_ROLES:
+        raise ApiError('Role must be broker or admin')
+    org = _target_brand(data.get('brandId'))
+    name = person.full_name or person.email
+    if Membership.objects.filter(user=person, organization=org).exists():
+        raise ApiError(f'{name} already has access to {org.name}', status=409)
+    m = Membership.objects.create(user=person, organization=org, role=role)
+    log(request, 'user.brand_added', org, 'user', person.id, {'email': person.email, 'brand': org.name, 'role': role})
+    return JsonResponse({'notice': f'{name} is now {"an administrator" if role == "admin" else "a broker"} of {org.name}.',
+                         'membership': {'_id': str(m.id), 'brand': org.name, 'role': role, 'active': True}}, status=201)
+
+
 # ---- admin: brands ------------------------------------------------------------------
 
 def serialize_org(org):
@@ -290,6 +371,7 @@ def serialize_org(org):
             'representationBrand': rules.get('representation_brand') or '',
             'domain': rules.get('domain') or '', 'opener': rules.get('opener') or '',
             'channels': rules.get('channels') or list(DEFAULT_CHANNELS),
+            'marketing': rules.get('marketing') or {},
             'pendingChanges': {'_id': str(pending.id), 'changes': pending.payload['brandChanges'],
                                'createdAt': pending.created_at.isoformat()} if pending else None,
             'calendarSheetId': org.calendar_sheet_id or '', 'calendarTab': org.calendar_tab or '',
@@ -322,9 +404,27 @@ DOMAIN_RE = re.compile(r'^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$')
 # Brand rules that change what listings and CIMs say: an administrator's edit waits for the owner's approval.
 # Operational settings (admin emails, calendar) apply at once.
 OWNER_APPROVED = ('representation', 'representationBrand', 'domain', 'opener', 'channels', 'cimTheme', 'cimNotice',
-                  'cimAbout')
+                  'cimAbout', 'marketing')
 # The brand's own CIM pages (Important Notice, About Us): written by the brand, never by the AI.
 BRAND_TEXT_KEYS, MAX_BRAND_TEXT = ('cimNotice', 'cimAbout'), 4000
+
+
+def clean_marketing(value):
+    """LST-09: the brand's marketing rules (collateral.listing_rules.brand_marketing), checked and tidied."""
+    from collateral.listing_rules import SBA_CLAIMS
+
+    if not isinstance(value, dict):
+        raise ApiError('Marketing rules must be an object')
+    sba = value.get('sbaClaims') or 'allowed'
+    if sba not in SBA_CLAIMS:
+        raise ApiError('SBA claims must be one of: ' + ', '.join(SBA_CLAIMS))
+    banned = value.get('bannedPhrases') or []
+    if not isinstance(banned, list) or len(banned) > 30 or any(not isinstance(p, str) or len(p.strip()) > 80 for p in banned):
+        raise ApiError('Banned phrases: at most 30, each up to 80 characters')
+    one_line = lambda key, limit: ' '.join(str(value.get(key) or '').split())[:limit]  # noqa: E731
+    return {'sellerFinancingPhrase': one_line('sellerFinancingPhrase', 200), 'sbaClaims': sba,
+            'bannedPhrases': list(dict.fromkeys(p.strip() for p in banned if p.strip())),
+            'closingLine': one_line('closingLine', 300)}
 
 
 def clean_brand_text(value, label):
@@ -388,6 +488,8 @@ def clean_brand_changes(data):
         changes['domain'] = domain
     if 'opener' in data:
         changes['opener'] = ' '.join(str(data['opener'] or '').split())[:200]
+    if 'marketing' in data:
+        changes['marketing'] = clean_marketing(data['marketing'])
     if 'channels' in data:
         channels = data['channels']
         if not isinstance(channels, list) or any(c not in CHANNELS for c in channels):
@@ -437,7 +539,7 @@ def apply_brand_changes(org, changes):
     fields = set()
     listing_rules = dict(org.listing_rules or {})
     for key, stored in (('representation', 'representation'), ('representationBrand', 'representation_brand'),
-                        ('domain', 'domain'), ('opener', 'opener'), ('channels', 'channels')):
+                        ('domain', 'domain'), ('opener', 'opener'), ('channels', 'channels'), ('marketing', 'marketing')):
         if key in changes:
             listing_rules[stored] = changes[key]
             fields.add('listing_rules')
@@ -625,12 +727,13 @@ def proposals_for(request):
     orgs = admin_orgs(request)
     qs = ChangeProposal.objects.select_related('organization', 'decided_by')
     if user_role(request.user) != 'owner':
-        qs = qs.filter(Q(organization__in=orgs) | Q(organization__isnull=True))
+        # The developer agent's diagnoses quote raw errors from every brand: the owner's only (review C1).
+        qs = qs.filter(Q(organization__in=orgs) | Q(organization__isnull=True)).exclude(payload__contains={'agent': 'developer'})
     return qs.order_by('-created_at')
 
 
 # allowed transitions: status -> {next: owner only?}
-TRANSITIONS = {'proposed': {'approved': True, 'rejected': True}, 'approved': {'deployed': False, 'rejected': True},
+TRANSITIONS = {'proposed': {'approved': True, 'rejected': True}, 'approved': {'deployed': True, 'rejected': True},
                'deployed': {'rolled_back': True}}
 
 
@@ -737,7 +840,7 @@ def owner_audit(request):
     return JsonResponse({'events': [{
         '_id': str(e.id), 'action': e.action, 'at': e.created_at.isoformat(),
         'actor': (e.actor.full_name or e.actor.email) if e.actor_id else 'Seller / system',
-        'deal': e.deal.code if e.deal is not None else '', 'dealId': str(e.deal_id) if e.deal_id else None,
+        'deal': e.deal.code if e.deal_id else '', 'dealId': str(e.deal_id) if e.deal_id else None,
         'object': f'{e.object_type} {e.object_id}'.strip(), 'data': e.data} for e in qs[:200]],
         'deals': [{'_id': str(d['id']), 'label': f"{d['code']} {d['company_name']}"} for d in deals]})
 

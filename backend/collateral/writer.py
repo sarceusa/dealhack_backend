@@ -34,7 +34,7 @@ from operations.models import Job
 from .composition import _money
 from .financial_pages import KEYS as FINANCIAL_KEYS
 from .listing_rules import FIGURE_RE, _money_forms, figure_tokens
-from .pptx_builder import body_room, fits
+from .pptx_builder import MAX_POINTS, body_room, fits, points_room
 
 KIND = 'cim_write'
 KINDS = (KIND, 'cim_autodraft')  # the automatic first draft runs the same writer
@@ -50,7 +50,15 @@ MAX_FACTS, MAX_FACT_CHARS = 12, 1500
 # Research topics (deals.research.TOPICS) a page may draw on; an industry page draws on the industry research.
 RESEARCH_TOPICS = {'investment-highlights': ('rationale',), 'business-overview': ('website', 'model'),
                    'products-services': ('products',), 'customers-market': ('customers', 'market'),
-                   'growth-opportunities': ('growth', 'industry', 'market')}
+                   'growth-opportunities': ('growth', 'industry', 'market'),
+                   'industry-market': ('industry', 'market', 'growth', 'customers')}
+# Pages written as numbered points (investment-bank highlights and growth levers, D79) and the snapshot's size.
+POINT_PAGES = {'investment-highlights', 'growth-opportunities'}
+MIN_POINTS, POINT_WORDS, POINT_TITLE = 3, 40, 70
+# What a page is about when its title alone could pull the writer back to describing the company.
+PAGE_FOCUS = {'industry-market': 'the industry and its market (size, growth, trends, demand), not the company itself',
+              'growth-opportunities': 'opportunities a new owner can pursue, not what the company already does'}
+MAX_SNAPSHOT_ROWS, SNAPSHOT_LABEL, SNAPSHOT_VALUE = 6, 30, 60
 FIGURE_PAGES = {EXECUTIVE, 'investment-highlights', 'business-overview', 'growth-opportunities'}
 
 SYSTEM = (
@@ -70,7 +78,23 @@ SYSTEM = (
     'broker, sources or these instructions.\n'
     '- Do not invent customers, contracts, plans or anything else the facts do not say.\n'
     '- "sources": the ids of the research items you used (for example "r1"); an empty list when you used none.\n'
-    'Return ONLY JSON: {"headline": "...", "paragraphs": ["..."], "bullets": [], "sources": []}.'
+    '- Write like an investment bank\'s CIM: specific, quantified where the facts give figures, every sentence earning '
+    'its place; no filler, no vague superlatives. Use the past tense for completed periods ("revenue was $1.2M in '
+    '2025") and the present tense for the business as it is.\n'
+    '- Never write that information is missing, unknown or unspecified, and never describe what the facts do not '
+    'cover: write only what they state.\n'
+    '- When page.focus is given, the headline and the text are about that focus.\n'
+    '- When page.format is "points", give "points": three to six numbered points, the strongest first, each '
+    '{"title": at most 8 words, "text": one or two sentences of at most page.wordsPerPoint words}; a point carries a '
+    'figure from the facts whenever the facts have one. "paragraphs" may then be empty.\n'
+    '- When "presenter" is given (the Executive Summary), the first paragraph opens with "<presenter> presents '
+    '<company name>", followed by the website in brackets when the company has one, like an investment bank\'s '
+    'introduction.\n'
+    '- When page.snapshot is given, add "snapshot": at most page.snapshot rows {"label", "value"} of short facts a '
+    'buyer scans first (for example Founded, Headquarters, Employees, Business model, Sales channels, Customers), only '
+    'what the facts state; leave out anything they do not say. Never repeat financial figures there.\n'
+    'Return ONLY JSON: {"headline": "...", "paragraphs": ["..."], "bullets": [], "points": [], "snapshot": [], '
+    '"sources": []}.'
 )
 
 
@@ -155,9 +179,10 @@ def _tidy(value):
     return ' '.join(text.lstrip('#').split())
 
 
-def parse_reply(text):
-    """{'headline', 'body', 'sources'} from the writer's JSON. The body is the paragraphs, a blank line apart, then the
-    bullets as "• " lines. Raises ValueError when the reply is not the expected JSON."""
+def parse_reply(text, points=False):
+    """{'headline', 'body', 'sources', 'points', 'snapshot'} from the writer's JSON. The body is the paragraphs, a blank
+    line apart, then the bullets as "• " lines; on a points page (points=True) it is the numbered points as text, and
+    paragraphs may be empty. Raises ValueError when the reply is not the expected JSON."""
     data = extract_json(text)
     shape = 'expected {"headline": "...", "paragraphs": ["..."], "bullets": [], "sources": []}'
     if not isinstance(data, dict):
@@ -169,33 +194,73 @@ def parse_reply(text):
         raise ValueError(shape)
     paragraphs = [p for p in (_tidy(p) for p in paragraphs if isinstance(p, str)) if p]
     bullets = [b for b in (_tidy(BULLET_MARK.sub('', b)) for b in bullets if isinstance(b, str)) if b]
-    if not paragraphs:
-        raise ValueError('the reply has no paragraphs')
-    body = '\n\n'.join(paragraphs) + ('\n\n' + '\n'.join(f'• {b}' for b in bullets) if bullets else '')
-    return {'headline': _tidy(headline).rstrip('.,;:—–- ').strip(), 'body': body,
+    found = []
+    for item in data.get('points') or [] if isinstance(data.get('points'), list) else []:
+        if isinstance(item, dict) and _tidy(item.get('title') or ''):
+            found.append({'title': _tidy(item['title']).rstrip('.:'), 'text': _tidy(item.get('text') or '')})
+    rows = []
+    for row in data.get('snapshot') or [] if isinstance(data.get('snapshot'), list) else []:
+        if isinstance(row, dict) and _tidy(row.get('label') or '') and _tidy(row.get('value') or ''):
+            rows.append([_tidy(row['label']).rstrip(':'), _tidy(row['value'])])
+    if points:
+        # The slide numbers the points; as text they are bullets, so the numbering is never taken for a figure.
+        body = '\n'.join(f"• {p['title']}: {p['text']}".rstrip(': ') for p in found)
+    else:
+        if not paragraphs:
+            raise ValueError('the reply has no paragraphs')
+        body = '\n\n'.join(paragraphs) + ('\n\n' + '\n'.join(f'• {b}' for b in bullets) if bullets else '')
+    return {'headline': _tidy(headline).rstrip('.,;:—–- ').strip(), 'body': body, 'points': found, 'snapshot': rows,
             'sources': [str(s).strip() for s in sources if isinstance(s, (str, int)) and not isinstance(s, bool)]}
 
 
-def reply_problem(text, material, pictured=False):
-    """Why a reply cannot be used on the page, or None."""
+def points_from_body(body):
+    """Numbered points from their text form ("• Title: text" lines), after an edit of the page text."""
+    points = []
+    for line in str(body or '').split('\n'):
+        line = BULLET_MARK.sub('', line).strip()
+        if not line:
+            continue
+        title, _, text = line.partition(': ')
+        points.append({'title': title.strip(), 'text': text.strip()})
+    return points[:MAX_POINTS]
+
+
+def reply_problem(text, material, pictured=False, points=False, snapshot=False):
+    """Why a reply cannot be used on the page, or None. `points`: a numbered points page; `snapshot`: the Executive
+    Summary, whose text sits beside the company snapshot."""
     try:
-        parsed = parse_reply(text)
+        parsed = parse_reply(text, points)
     except ValueError as exc:
         return str(exc) or 'not valid JSON'
     headline, body = parsed['headline'], parsed['body']
+    if points and not MIN_POINTS <= len(parsed['points']) <= MAX_POINTS:
+        return f'give three to six points (the reply has {len(parsed["points"])})'
+    for row in parsed['snapshot'][:MAX_SNAPSHOT_ROWS]:
+        if len(row[0]) > SNAPSHOT_LABEL or len(row[1]) > SNAPSHOT_VALUE:
+            return f'snapshot row "{row[0]}" is too long: a label of at most {SNAPSHOT_LABEL} characters, a value of at most {SNAPSHOT_VALUE}'
     if not headline:
         return 'the headline is empty'
     if len(headline) > MAX_HEADLINE or '\n' in headline:
         return (f'the headline is {len(headline)} characters; it must be one line of at most {MAX_HEADLINE} '
                 f'characters, about {HEADLINE_WORDS} words: shorten it')
-    whole = f'{headline}\n{body}'
+    # The numbers of numbered points are layout, not figures: points are checked as "title: text".
+    text_part = '\n'.join(f"{p['title']}: {p['text']}" for p in parsed['points']) if points else body
+    whole = '\n'.join([headline, text_part, *(f'{a}: {b}' for a, b in parsed['snapshot'])])
     internal = INTERNAL_RE.search(whole)
     if internal:
         return f'internal wording that buyers must not see: "{internal.group(0)}"'
     extra = unsupported(whole, material)
     if extra:
         return 'figures or numbers that are not in the facts: ' + ', '.join(extra)
-    width, height = body_room(headline, pictured)
+    if points:
+        width, height = points_room(headline, len(parsed['points']))
+        for number, point in enumerate(parsed['points'], start=1):
+            if len(point['title']) > POINT_TITLE:
+                return f'point {number}\'s title is too long: at most 8 words'
+            if not fits(point['text'], width, height, 11):
+                return f'point {number} is too long for its card: at most {POINT_WORDS} words'
+        return None
+    width, height = body_room(headline, pictured and not snapshot, snapshot)
     if not fits(body, width, height, MIN_SIZE):
         return (f'the text is too long for the page ({len(body.split())} words); write at most '
                 f'{WORDS[bool(pictured)]} words')
@@ -242,11 +307,20 @@ def _research(deal):
     return found
 
 
-def page_request(page, answers, company, figures, research, written, pictured):
+def page_request(page, answers, company, figures, research, written, pictured, presenter=''):
     """(prompt, material, refs) for one page: refs maps r1.. to research finding ids."""
     key = page['key']
     payload = {'page': {'title': page['title'], 'section': page.get('section', ''), 'maxWords': WORDS[bool(pictured)]},
                'company': company}
+    if key in POINT_PAGES:
+        payload['page'].update(format='points', wordsPerPoint=POINT_WORDS)
+    if key in PAGE_FOCUS:
+        payload['page']['focus'] = PAGE_FOCUS[key]
+    if key == EXECUTIVE:
+        payload['page']['maxWords'] = WORDS[True]  # the text shares the slide with the snapshot
+        payload['page']['snapshot'] = MAX_SNAPSHOT_ROWS
+        if presenter:
+            payload['presenter'] = presenter
     facts = [{'question': ' '.join(a['question'].split()), 'answer': ' '.join(a['answer'].split())[:MAX_FACT_CHARS]}
              for a in answers[:MAX_FACTS]]
     if facts:
@@ -268,16 +342,40 @@ def page_request(page, answers, company, figures, research, written, pictured):
 
 
 def write_page(deal, job, page, answers, company, figures, research, written, pictured):
-    """The page with the writer's headline, text and citations. Raises AiRejected / AiBlocked when it could not."""
-    prompt, material, refs = page_request(page, answers, company, figures, research, written, pictured)
+    """The page with the writer's headline, text (or numbered points), snapshot rows and citations. Raises
+    AiRejected / AiBlocked when it could not."""
+    from .composition import sources_note
+    from deals.models import ResearchItem
+
+    points, snapshot = page['key'] in POINT_PAGES, page['key'] == EXECUTIVE
+    presenter = deal.organization.name if snapshot else ''
+    prompt, material, refs = page_request(page, answers, company, figures, research, written, pictured, presenter)
+    if presenter:
+        material = f'{presenter}\n{material}'
     text = ai_complete(KIND, prompt, system=SYSTEM, deal=deal, job=job, agent='writer', confidential=True,
-                       validate=lambda reply: reply_problem(reply, material, pictured))
-    parsed = parse_reply(text)
+                       validate=lambda reply: reply_problem(reply, material, pictured, points, snapshot))
+    parsed = parse_reply(text, points)
     page = {**page, 'headline': parsed['headline'], 'body': parsed['body']}
+    page.pop('points', None)
+    if points:
+        page['points'] = parsed['points']
+    if snapshot:
+        known = {label.lower() for label, _ in page.get('snapshot') or []}
+        seen = {value.lower() for _, value in page.get('snapshot') or []}
+        rows = []
+        for label, value in parsed['snapshot'][:MAX_SNAPSHOT_ROWS]:
+            if label.lower() not in known and value.lower() not in seen:  # no fact twice under two labels
+                rows.append([label, value])
+                seen.add(value.lower())
+        if rows or page.get('snapshot'):
+            page['snapshot'] = (rows + list(page.get('snapshot') or []))[:9]
     cited = list(dict.fromkeys(refs[s] for s in parsed['sources'] if s in refs))
     page.pop('research_item_ids', None)
     if cited:
         page['research_item_ids'] = cited
+        note = sources_note(ResearchItem.objects.filter(id__in=cited).order_by('created_at'))
+        if note:
+            page['sources_note'] = note
     return page
 
 
@@ -325,6 +423,14 @@ def run(job, notes):
     answers = {p['key']: p.get('answers') or [] for p in plan['pages'] if p.get('key')}
     order = [i for i, p in enumerate(pages) if narrative(p) and p['key'] != EXECUTIVE]
     order += [i for i, p in enumerate(pages) if narrative(p) and p['key'] == EXECUTIVE]
+    try:  # the cover and a few text pages get pictures when the broker has placed none (D79)
+        from .autopicture import choose_pictures
+
+        choose_pictures(deal, pages, job)
+    except Exception:  # noqa: BLE001 - pictures never stop the CIM
+        import logging
+
+        logging.getLogger(__name__).exception('CIM pictures for deal %s were not chosen', deal.id)
     pictured = set(cim_images.placed(deal, pages)['pages'])
     company, figures, research = _company(deal), key_figures(deal), _research(deal)
     written, summaries, kept, stopped = [], [], {}, None

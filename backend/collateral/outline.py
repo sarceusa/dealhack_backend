@@ -150,9 +150,50 @@ def _financial(deal):
     return built, excluded
 
 
+def snapshot_rows(deal):
+    """The Executive Summary's company snapshot rows the code knows ([label, value]): the business type, the website,
+    the approved review's key figures and the price. The AI writer adds facts from the interview in front of them."""
+    rows = []
+    if (deal.industry or '').strip() and deal.industry.strip().lower() != 'other':
+        rows.append(['Business type', deal.industry.strip()])
+    if deal.website:
+        rows.append(['Website', deal.website])
+    review = approved_review(deal)
+    if review is not None:
+        from .financial_pages import _periods, _tiles
+
+        periods, addbacks = _periods(review)
+        if periods:
+            for tile in _tiles(review, periods, addbacks)[:3]:
+                rows.append([f"{tile['label']} ({tile['note']})" if tile.get('note') else tile['label'], tile['value']])
+    if deal.price_type == 'open':
+        rows.append(['Asking price', 'Open to offers'])
+    elif deal.asking_price:
+        rows.append(['Asking price', _money(deal.asking_price)])
+    return rows
+
+
+MARKET_TOPICS = ('industry', 'market')
+
+
+def _market_page(deal):
+    """Industry & Market, from the broker's verified research on the industry and the market, with its sources
+    footnoted. None without such research."""
+    from .composition import sources_note
+
+    items = list(deal.research_items.filter(verified_at__isnull=False, topic__in=MARKET_TOPICS).order_by('created_at'))
+    if not items:
+        return None
+    return {'key': 'industry-market', 'title': 'Industry & Market', 'section': COMPANY, 'layout': 'text',
+            'body': '\n'.join(f'• {" ".join(item.statement.split())}' for item in items), 'kind': 'optional',
+            'sources': len(items), 'answers': [], 'sources_note': sources_note(items),
+            'reason': f'Optional page: the industry and market, from {_plural(len(items), "verified research finding")}.'}
+
+
 def _closing_body(deal):
     lead = f'{deal.code_name}: ' if deal.code_name else ''
-    text = f'{lead}{deal.company_name} is {_article(deal.industry)} {deal.industry} business.'
+    known = (deal.industry or '').strip() and deal.industry.strip().lower() != 'other'
+    text = f'{lead}{deal.company_name}' + (f' is {_article(deal.industry)} {deal.industry} business.' if known else '.')
     if deal.price_type == 'open':
         text += ' Price: open to offers.'
     elif deal.asking_price:
@@ -239,7 +280,11 @@ def build(deal):
     financial, excluded = _financial(deal)
     pages = [{'key': 'executive-summary', 'title': 'Executive Summary', 'section': EXECUTIVE, 'layout': 'text',
               'body': _summary_body(deal), 'kind': 'required', 'sources': 1,
-              'reason': 'Required: every CIM opens with the deal summary (from the broker intake).'}]
+              'reason': 'Required: every CIM opens with the deal summary (from the broker intake), beside the company '
+                        'snapshot.'}]
+    snapshot = snapshot_rows(deal)
+    if snapshot:
+        pages[0]['snapshot'] = snapshot
 
     def add(page, left_out, into=pages):
         if page:
@@ -258,6 +303,9 @@ def build(deal):
     for title, _ in industry:
         add(*_topic_page(title, 'industry', found[title], COMPANY, deal.industry), into=company)
     pages += _merge_thin(company)
+    market = _market_page(deal)
+    if market:
+        pages.append(market)
     for key in (PROFIT_LOSS, WORKSHEET):
         if key in financial:
             pages.append({**financial[key], 'section': FINANCIAL})

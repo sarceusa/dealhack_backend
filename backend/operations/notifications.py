@@ -12,6 +12,9 @@ from .models import AuditEvent, Notification
 BROKER, ADMINS, OWNERS = 'broker', 'admins', 'owners'
 # action -> (title, tone, audience, step)
 RULES = {
+    'cim.ready_for_review': ('The CIM is ready for your review', 'good', (BROKER,), 3),
+    'interview.ai_ready': ('The seller interview is ready to review', 'good', (BROKER,), 2),
+    'interview.ai_stopped': ('AI suggestions for the seller interview stopped', 'amber', (BROKER,), 2),
     'seller.opened': ('The seller opened the interview', 'info', (BROKER,), 2),
     'seller.submitted': ('The seller submitted the interview', 'good', (BROKER,), 2),
     'seller.suggestion_added': ('The seller suggested an additional question', 'info', (BROKER,), 2),
@@ -53,6 +56,12 @@ def detail_for(event):
     name = f'{deal.code} {deal.company_name}' if deal else ''
     if event.action.startswith('ai.budget_'):
         return f"{name} · ${event.data.get('spent')} spent, limit ${event.data.get('limit')}"
+    if event.action == 'cim.ready_for_review':
+        counts = event.data.get('counts') or {}
+        open_ = ', '.join(f"{counts[k]} {k}" for k in ('critical', 'major', 'minor') if counts.get(k))
+        return f"{name} · v{event.data.get('version')} · " + (f'findings to check: {open_}' if open_ else 'no findings')
+    if event.actor_id is None and not event.action.startswith('seller.'):
+        return name  # DealHack's own background work, not a person
     who = 'the seller' if event.actor_id is None else (event.actor.full_name or event.actor.email)
     return f'{name} · by {who}'
 

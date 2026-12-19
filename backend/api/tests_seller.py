@@ -251,12 +251,12 @@ class SellerFlowTest(ApiTestBase):
         untouched = [q for q in loaded if q['_id'] != edited['_id']]
         self.assertEqual([after[q['_id']]['rowVersion'] for q in untouched], [q['rowVersion'] for q in untouched])
 
-    def test_word_import_and_version_restore_wait_until_the_seller_submits(self):
-        self.invite()  # sent: the seller may be answering now; both would replace every answer at once
+    def test_word_upload_fills_answers_only_and_version_restore_waits_until_the_seller_submits(self):
+        self.invite()  # sent: the seller may be answering now; a restore would replace every answer at once
         upload = SimpleUploadedFile('answers.docx', b'not read')
         imported = self.client.post(f'{self.url}/interview/import', {'file': upload}, **self.csrf())
-        self.assertEqual(imported.status_code, 409, imported.content)
-        self.assertIn('seller', imported.json()['error'])
+        self.assertEqual(imported.status_code, 400, imported.content)  # read as the seller's answers; not a workbook
+        self.assertIn('Word', imported.json()['error'])
         restored = self.send('post', f'{self.url}/interview/versions/1/restore')
         self.assertEqual(restored.status_code, 409, restored.content)
         self.assertIn('seller', restored.json()['error'])

@@ -72,6 +72,9 @@ EMAIL_HOST_PASSWORD=os.environ.get('EMAIL_HOST_PASSWORD','')
 EMAIL_USE_TLS=os.environ.get('EMAIL_USE_TLS','1')=='1'
 EMAIL_TIMEOUT=30
 DEFAULT_FROM_EMAIL=os.environ.get('DEFAULT_FROM_EMAIL','DealHack <no-reply@dealhack.local>')
+# Resend HTTPS API (D60): EMAIL_BACKEND=operations.email_backends.ResendEmailBackend; Railway Hobby blocks SMTP.
+RESEND_API_KEY=os.environ.get('RESEND_API_KEY','').strip()
+RESEND_API_BASE=os.environ.get('RESEND_API_BASE','https://api.resend.com').rstrip('/')
 # Absolute origin of the React app, used in links sent by email (seller portal, approvals).
 FRONTEND_ORIGIN=os.environ.get('FRONTEND_ORIGIN','http://localhost:5173').rstrip('/')
 SELLER_LINK_DAYS=14
@@ -98,10 +101,47 @@ AI_PROVIDERS_ENABLED=[x.strip() for x in os.environ.get('AI_PROVIDERS_ENABLED','
 if 'test' in _sys.argv:
     AI_PROVIDERS_ENABLED=['mock']  # tests never call an external AI service, whatever .env says
 ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
-# Groq (OpenAI-compatible API, free tier). GROQ_MODEL overrides the model name of the approved AiModel row.
-GROQ_API_KEY=os.environ.get('GROQ_API_KEY','')
-GROQ_API_BASE=os.environ.get('GROQ_API_BASE','https://api.groq.com/openai/v1').rstrip('/')
-GROQ_MODEL=os.environ.get('GROQ_MODEL','')
+# OpenAI is the only AI service (client's key; D53, D77). AI_PROVIDERS_ENABLED=openai ("mock" for development).
+OPENAI_API_KEY=os.environ.get('OPENAI_API_KEY','').strip()
+OPENAI_API_BASE=os.environ.get('OPENAI_API_BASE','https://api.openai.com/v1').rstrip('/')
+# CIM pictures (D79): the CIM fills its empty picture slots once per deal (client pictures, then Unsplash, then an image
+# generated with OPENAI_IMAGE_MODEL at about OPENAI_IMAGE_USD each).
+CIM_AUTO_PICTURES=os.environ.get('CIM_AUTO_PICTURES','1')=='1'
+CIM_GENERATE_PICTURES=os.environ.get('CIM_GENERATE_PICTURES','1')=='1'
+OPENAI_IMAGE_MODEL=os.environ.get('OPENAI_IMAGE_MODEL','gpt-image-2').strip() or 'gpt-image-2'
+OPENAI_IMAGE_USD=os.environ.get('OPENAI_IMAGE_USD','0.06')
+# Voice notes (D64): transcription providers in order (OpenAI-compatible /audio/transcriptions); tests use 'mock'.
+# Default: the real services, or the stand-in when only the mock AI is enabled (a machine without AI keys).
+TRANSCRIBE_PROVIDERS=[x.strip() for x in os.environ.get('TRANSCRIBE_PROVIDERS','mock' if AI_PROVIDERS_ENABLED==['mock'] else 'openai').split(',') if x.strip()]
+if 'test' in _sys.argv:
+    TRANSCRIBE_PROVIDERS=['mock']  # tests never call a transcription service
+# OPS-03/04/06 (D68): the QA and developer agent, and approval deployment through GitHub Actions.
+QA_AGENT_ENABLED=os.environ.get('QA_AGENT_ENABLED','0' if 'test' in _sys.argv else '1')=='1'
+DEV_AGENT_DAILY_USD=float(os.environ.get('DEV_AGENT_DAILY_USD','2'))
+GITHUB_DEPLOY_TOKEN=os.environ.get('GITHUB_DEPLOY_TOKEN','').strip()
+GITHUB_REPO=os.environ.get('GITHUB_REPO','').strip()
+GITHUB_DEPLOY_REF=os.environ.get('GITHUB_DEPLOY_REF','main')
+GITHUB_DEPLOY_WORKFLOW=os.environ.get('GITHUB_DEPLOY_WORKFLOW','deploy.yml')
+RELEASE_SHA=os.environ.get('RELEASE_SHA','') or os.environ.get('RAILWAY_GIT_COMMIT_SHA','')
+# Fathom (D54): each broker connects their own account. This server's public https address, for the webhook Fathom
+# calls when a new call is ready (e.g. the Railway backend URL); empty: the scheduled sync imports new calls instead.
+FATHOM_WEBHOOK_BASE_URL=os.environ.get('FATHOM_WEBHOOK_BASE_URL','').strip().rstrip('/')
+# Calls a booking creates itself (D81). Zoom: the company's Zoom Server-to-Server OAuth app (an administrator sets it up
+# once; meetings are made for each broker's Zoom user by email). Google Meet and Microsoft Teams: OAuth apps each broker
+# connects their own account to in Preferences. Register the redirect URL <CALL_OAUTH_BASE_URL>/api/connections/<google|
+# microsoft>/callback; the default goes through the web app's own address (its /api proxy).
+ZOOM_ACCOUNT_ID=os.environ.get('ZOOM_ACCOUNT_ID','').strip()
+ZOOM_CLIENT_ID=os.environ.get('ZOOM_CLIENT_ID','').strip()
+ZOOM_CLIENT_SECRET=os.environ.get('ZOOM_CLIENT_SECRET','').strip()
+GOOGLE_OAUTH_CLIENT_ID=os.environ.get('GOOGLE_OAUTH_CLIENT_ID','').strip()
+GOOGLE_OAUTH_CLIENT_SECRET=os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET','').strip()
+MS_OAUTH_CLIENT_ID=os.environ.get('MS_OAUTH_CLIENT_ID','').strip()
+MS_OAUTH_CLIENT_SECRET=os.environ.get('MS_OAUTH_CLIENT_SECRET','').strip()
+MS_OAUTH_TENANT=os.environ.get('MS_OAUTH_TENANT','common').strip() or 'common'
+CALL_OAUTH_BASE_URL=(os.environ.get('CALL_OAUTH_BASE_URL','').strip() or FRONTEND_ORIGIN).rstrip('/')
+# D83: bookings need no link; DealHack makes the meeting. 1 lets a new booking carry a pasted link (emergencies).
+ALLOW_PASTED_LINK=os.environ.get('ALLOW_PASTED_LINK','0')=='1'
+FATHOM_API_BASE=os.environ.get('FATHOM_API_BASE','https://api.fathom.ai/external/v1').rstrip('/')
 AI_TAILOR_INTERVIEWS=os.environ.get('AI_TAILOR_INTERVIEWS','1')=='1'
 AI_PREFILL_INTERVIEWS=os.environ.get('AI_PREFILL_INTERVIEWS','1')=='1'
 # Research when a deal is created (company website + industry web search); only with a real AI provider.

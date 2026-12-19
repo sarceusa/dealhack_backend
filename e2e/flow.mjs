@@ -75,7 +75,9 @@ const pill = `document.querySelector('.section-head .deal-status .pill')?.textCo
 const pillIs = async (label, seconds = 30) => check(`the deal status reads "${label}"`, await until(`(${pill})===${JSON.stringify(label)}`, seconds), await js(pill));
 const go = async path => { await send('Page.navigate', {url: `${APP}${path}`}); await sleep(600); };
 const open = async (id, query) => { await go(`/deals/${id}?${query}`); await until(`!!document.querySelector('.section-head .deal-status')`, 40); await sleep(500); };
-const signIn = async email => { await go('/login'); await until(`!!document.querySelector('input[type=email]')&&!!document.querySelector('input[type=password]')`, 60);
+const signIn = async email => { await go('/login');
+  // A cold dev server can take over a minute to serve the first page: load it again before giving up.
+  for (let tries = 0; tries < 3 && !await until(`!!document.querySelector('input[type=email]')&&!!document.querySelector('input[type=password]')`, 60); tries++) await go('/login');
   await sleep(1200); await typeInto(`document.querySelector('input[type=email]')`, email); await typeInto(`document.querySelector('input[type=password]')`, PASSWORD);
   await click(`document.querySelector('button[type=submit]')`); return until(`location.pathname!=='/login'`, 30); };
 // A phrase of the copy that the admin email shows unchanged (no characters HTML escapes).

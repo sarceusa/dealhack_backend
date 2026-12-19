@@ -38,7 +38,7 @@ KIND = 'listing_write'
 EDIT_KIND = 'listing_edit'
 TITLE_KEYS = ('websiteTitle', 'bbsTitle', 'bbsSubtitle')
 MAX_PAGE_CHARS = 1500  # of one CIM page's text
-MAX_SOURCE_CHARS = 9000  # of all CIM text sent (the free AI plan's request size)
+MAX_SOURCE_CHARS = 9000  # of all CIM text sent (keeps each request small and cheap)
 MAX_INSTRUCTION = 500
 EDIT_TARGETS = ('marketplace', 'titles')
 EMPTY_SECTION = re.compile(r'^Company Overview section ".*" is empty$')
@@ -51,6 +51,9 @@ SYSTEM_MARKETPLACE = (
     'No headings, bullet points, lists or bold text.\n'
     '- When "opener" is given, the first paragraph starts with exactly those words and introduces the business in one '
     'or two sentences.\n'
+    '- When "brandRules" is given, follow it: never use its "bannedPhrases"; end with its "closingLine" word for word; '
+    'when seller financing applies, use its "sellerFinancingPhrase"; its "sbaClaims" "never" means no SBA wording at '
+    'all, "confirmed" means SBA only when the facts confirm it.\n'
     '- Then, as far as the facts allow: what the business sells and to whom; how it earns its revenue; customers and '
     'marketing; operations and the owner\'s role; growth opportunities; the financial highlights in "keyFigures"; a '
     'closing paragraph inviting qualified buyers to learn more.\n'
@@ -172,6 +175,9 @@ def sources(deal):
     opener = listing_rules.brand_opener(deal)
     if opener:
         request['opener'] = opener
+    marketing = {k: v for k, v in listing_rules.brand_marketing(deal).items() if v}
+    if marketing:
+        request['brandRules'] = marketing
     material = '\n'.join([*business.values(), *request['keyFigures'],
                           *(f"{p['title']}\n{p.get('headline', '')}\n{p['text']}" for p in pages)])
     return request, material

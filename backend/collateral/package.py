@@ -257,8 +257,7 @@ def calendar_month(organization, user, month):
     visible = set(visible_deals(user, Deal.objects.filter(id__in=deal_ids)).values_list('id', flat=True))
     items = []
     for s in slots:
-        launch = getattr(s, "launch", None) if s.launch_id else None
-        deal = getattr(launch, "deal", None) if launch else None
+        deal = s.launch.deal if s.launch_id else None
         shown = deal is not None and deal.id in visible
         items.append({'date': s.slot_date.isoformat(), 'period': s.period.upper(), 'status': s.status,
                       'dealId': str(deal.id) if shown else None,

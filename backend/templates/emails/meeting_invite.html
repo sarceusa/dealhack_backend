@@ -1,0 +1,10 @@
+{% extends "emails/base.html" %}{% block body %}
+<p>Hello{% if name %} {{ name }}{% endif %},</p>
+{% if copy %}<p>Your copy of the call you booked with {{ seller }}. Add the attached invitation to your calendar (the one Fathom is connected to), so Fathom joins and records the call; the recording then appears on this meeting in DealHack.</p>
+{% else %}<p>{% if updated %}The time or details of our call have changed.{% else %}{{ broker }} has booked a call with you.{% endif %}</p>{% endif %}
+<p><strong>{{ title }}</strong><br>{{ when }}</p>
+{% if notes %}<p>{{ notes|linebreaksbr }}</p>{% endif %}
+{% if link %}<p style="text-align:center;margin:28px 0"><a href="{{ link }}" style="background:#142b4c;color:#ffffff;padding:13px 26px;border-radius:6px;text-decoration:none;font-weight:600">Join the call</a></p>{% endif %}
+{% if copy %}<p>Fathom records the call when it is on your calendar and Fathom's automatic recording is on.</p>
+{% else %}<p>The attached invitation adds the call to your calendar. To change the time, reply to {{ broker }} at {{ broker_email }}.</p>{% endif %}
+{% endblock %}
