@@ -31,5 +31,16 @@ RUN apt-get update && \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
+# Install required CIM rendering fonts
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    fontconfig \
+    fonts-crosextra-carlito \
+    fonts-crosextra-caladea \
+    && fc-cache -f \
+    && rm -rf /var/lib/apt/lists/*
+    
+RUN fc-match -f '%{family}' Carlito | grep -qi 'Carlito' && \
+    fc-match -f '%{family}' Caladea | grep -qi 'Caladea'    
+
 # Switch back to the application user
 USER appuser
