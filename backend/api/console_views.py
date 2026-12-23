@@ -874,7 +874,7 @@ def owner_audit(request):
     return JsonResponse({'events': [{
         '_id': str(e.id), 'action': e.action, 'at': e.created_at.isoformat(),
         'actor': (e.actor.full_name or e.actor.email) if e.actor_id else 'Seller / system',
-        'deal': e.deal.code if e.deal_id else '', 'dealId': str(e.deal_id) if e.deal_id else None,
+        'deal': getattr(e.deal, 'code', '') if e.deal_id else '', 'dealId': str(e.deal_id) if e.deal_id else None,
         'object': f'{e.object_type} {e.object_id}'.strip(), 'data': e.data} for e in qs[:200]],
         'deals': [{'_id': str(d['id']), 'label': f"{d['code']} {d['company_name']}"} for d in deals]})
 
