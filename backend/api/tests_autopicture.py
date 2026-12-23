@@ -230,7 +230,36 @@ class PictureSubjectTest(AutoPictureTestBase):
         self.assertEqual(autopicture._subject(self.deal), 'hand-poured soy lanterns')
         self.deal.description = 'A store.'
         self.deal.save(update_fields=['description'])
-        self.assertEqual(autopicture._subject(self.deal), 'e-commerce')
+        # D103: a generic business type alone says nothing a photo can show ("e-commerce customers" found a card reader
+        # for an oatmeal brand).
+        self.assertEqual(autopicture._subject(self.deal), '')
+        self.deal.industry = 'Candle making'
+        self.deal.save(update_fields=['industry'])
+        self.assertEqual(autopicture._subject(self.deal), 'candle making')
+
+    def test_without_a_description_the_cims_own_words_name_what_it_sells(self):
+        self.deal.industry, self.deal.description = 'E-commerce', ''
+        self.deal.save(update_fields=['industry', 'description'])
+        pages = [{'key': 'executive-summary', 'lede': 'DealPipe presents Glowworks Candles (glowworks.test/?utm_source=chatgpt.com), an '
+                  'established brand offering high-protein overnight oatmeal in a variety of flavors.'}]
+        self.assertEqual(autopicture._subject(self.deal, pages), 'high-protein overnight oatmeal')
+
+
+@override_settings(UNSPLASH_ACCESS_KEY='test-key', UNSPLASH_APP_NAME='dealhack')
+class GenericSubjectTest(AutoPictureTestBase):
+    def test_a_page_gets_no_stock_photo_when_only_a_generic_business_type_is_known(self):
+        self.deal.industry, self.deal.description = 'E-commerce', ''
+        self.deal.save(update_fields=['industry', 'description'])
+        fake = DistinctUnsplash(photos=photos(6))
+        with mock.patch('collateral.stock.urllib.request.urlopen', fake), \
+                mock.patch('collateral.autopicture.generate_image') as generate:
+            autopicture.choose_pictures(self.deal, WITH_CUSTOMERS)
+        generate.assert_not_called()
+        placed = self.placed(WITH_CUSTOMERS)
+        self.assertNotIn('customers-market', placed)
+        self.assertNotIn('industry-market', placed)
+        searches = [r.full_url.lower() for r in fake.calls if '/search/photos' in r.full_url]
+        self.assertFalse(any('customers' in u for u in searches), searches)
 
 
 def png_shade(width, height, shade):

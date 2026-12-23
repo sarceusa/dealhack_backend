@@ -242,3 +242,28 @@ class SitePicturesTest(SimpleTestCase):
             self.assertEqual(website.fetch_picture('https://cdn.acme.test/a.jpg'), out.getvalue())
             with self.assertRaises(website.SiteError):
                 website.fetch_picture('https://cdn.acme.test/b.jpg')
+
+
+PAYMENTS = '''<html><body><footer><img src="/files/payment-logos.png" alt="Visa logo"><img class="icon icon--logo" src="/files/amex.png" alt="American Express"></footer>
+<header><img src="/assets/brand.png" class="site-logo" alt="Acme"></header></body></html>'''
+
+
+class SiteLogoTest(SimpleTestCase):
+    """Payment and badge pictures are never the company's logo; the logo in the page header comes first (D103)."""
+
+    def test_payment_pictures_are_not_the_logo_and_the_header_logo_is(self):
+        web = FakeWeb({'https://acme.test/': (200, HTML, PAYMENTS)}, {})
+        with web.patch():
+            found = website.site_pictures('acme.test')
+        by_url = {p['url']: p for p in found['pictures']}
+        self.assertFalse(by_url['https://acme.test/files/payment-logos.png']['logo'])
+        self.assertFalse(by_url['https://acme.test/files/amex.png']['logo'])
+        self.assertTrue(by_url['https://acme.test/assets/brand.png']['logo'])
+        self.assertTrue(by_url['https://acme.test/assets/brand.png']['header'])
+        self.assertFalse(by_url['https://acme.test/files/payment-logos.png']['header'])
+
+    def test_the_header_logo_is_taken_before_another_logo(self):
+        from collateral.autopicture import site_rank
+        other = {'url': 'https://acme.test/press/logo-award.png', 'page': 'https://acme.test/', 'alt': '', 'logo': True, 'shared': False, 'header': False}
+        header = {**other, 'url': 'https://acme.test/assets/brand.png', 'header': True}
+        self.assertEqual(sorted([other, header], key=site_rank)[0], header)

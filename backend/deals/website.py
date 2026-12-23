@@ -50,6 +50,16 @@ class SiteError(Exception):
 
 # ---- addresses ----------------------------------------------------------------------------------
 
+def without_tracking(address):
+    """The address as people write it ('oatsovernight.com', 'acme.test/shop?page=2'): no scheme, no 'www.', no fragment,
+    no tracking parameters (utm_source=chatgpt.com, from a link copied out of an AI answer) and no trailing slash (D103)."""
+    value = re.sub(r'^[a-z][a-z0-9+.-]*://', '', (address or '').strip(), flags=re.I)
+    value = re.sub(r'^www\.', '', value, flags=re.I).split('#', 1)[0]
+    path, _sep, query = value.partition('?')
+    kept = [part for part in query.split('&') if part and not part.lower().startswith('utm_')]
+    return path.rstrip('/') + ('?' + '&'.join(kept) if kept else '')
+
+
 def normalize(website):
     """An http(s) URL for what the broker typed ('acme.com/shop' -> 'https://acme.com/shop'). Refuses other schemes,
     user names in the address and ports other than the web's own (80, 443)."""
@@ -410,22 +420,34 @@ MAX_PICTURE_BYTES = 12_000_000
 PICTURE_HOSTS = ('cdn.shopify.com', 'images.squarespace-cdn.com', 'static.wixstatic.com', 'cdn11.bigcommerce.com')  # where shops keep their own pictures
 PICTURE_PAGES = (re.compile(r'/products?/|/collections?/|/shop\b', re.I), re.compile(r'about|story|kitchen|facilit|factory|plant|production|team|how-we|made', re.I))
 SRCSET = re.compile(r'\s*(\S+)\s+(\d+)w\s*(?:,|$)')
+# Pictures that say "logo" but are other companies' marks: the payment cards a shop takes, badges and press mentions (D103).
+NOT_OURS = re.compile(r'(?<![a-z])(?:payments?|visa|master[\s_-]*card|amex|american[\s_-]*express|pay[\s_-]*pal|apple[\s_-]*pay|'
+                      r'google[\s_-]*pay|shop[\s_-]*pay|klarna|afterpay|badges?|trust(?:pilot)?|awards?|press|as[\s_-]*seen|'
+                      r'featured|partners?)(?![a-z])', re.I)
 
 
 class _Pictures(HTMLParser):
-    """The pictures a page shows: [{'url', 'alt', 'logo', 'shared'}], the largest size of each, tracking pixels left out."""
+    """The pictures a page shows: [{'url', 'alt', 'logo', 'shared', 'header'}], the largest size of each, tracking pixels left
+    out. `header`: shown in the page's <header>, where a site puts its own logo."""
 
     def __init__(self, base):
         super().__init__(convert_charrefs=True)
-        self.base, self.found = base, []
+        self.base, self.found, self.headers = base, [], 0
 
     def add(self, url, alt='', logo=False, shared=False):
         url = urljoin(self.base, (url or '').strip())
         if urlsplit(url).scheme in ('http', 'https'):
-            self.found.append({'url': url, 'alt': ' '.join(unescape(alt or '').split())[:200], 'logo': logo, 'shared': shared})
+            self.found.append({'url': url, 'alt': ' '.join(unescape(alt or '').split())[:200], 'logo': logo, 'shared': shared,
+                               'header': self.headers > 0})
+
+    def handle_endtag(self, tag):
+        if tag == 'header' and self.headers:
+            self.headers -= 1
 
     def handle_starttag(self, tag, attrs):
         attrs = {k: v or '' for k, v in attrs}
+        if tag == 'header':
+            self.headers += 1
         if tag == 'meta' and (attrs.get('property') or attrs.get('name') or '').lower() in ('og:image', 'og:image:secure_url', 'twitter:image'):
             self.add(attrs.get('content'), shared=True)
         if tag != 'img' or any(attrs.get(k) in ('1', '0') for k in ('width', 'height')):
@@ -433,7 +455,7 @@ class _Pictures(HTMLParser):
         sizes = [(int(w), u) for u, w in SRCSET.findall(attrs.get('srcset') or attrs.get('data-srcset') or '')]
         url = max(sizes)[1] if sizes else attrs.get('src') or attrs.get('data-src')
         marks = ' '.join(attrs.get(k, '') for k in ('alt', 'class', 'id', 'src')).lower()
-        self.add(url, attrs.get('alt'), logo='logo' in marks)
+        self.add(url, attrs.get('alt'), logo='logo' in marks and not NOT_OURS.search(marks))
 
 
 def _picture_host(host, site):
@@ -442,7 +464,7 @@ def _picture_host(host, site):
 
 
 def site_pictures(website):
-    """{'pictures': [{'url', 'page', 'alt', 'logo', 'shared'}], 'error': ''}: the pictures of the company's home page and up to
+    """{'pictures': [{'url', 'page', 'alt', 'logo', 'shared', 'header'}], 'error': ''}: the pictures of the company's home page and up to
     five of its product, about and production pages, once each, from the site's own hosts only. Public addresses and robots.txt
     as for reading the site; nothing is downloaded here."""
     try:

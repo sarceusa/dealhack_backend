@@ -64,24 +64,46 @@ SELLS = re.compile(r'\b(?:sell|sells|selling|makes?|making|produces?|producing|o
 PRONOUNS = ('them', 'it', 'its', 'their', 'our', 'his', 'her', 'these', 'those', 'this')
 
 
-def _subject(deal):
+# Business types that say nothing a photo can show: "e-commerce customers" found a card reader for an oatmeal brand (D103).
+GENERIC = {'', 'other', 'e-commerce', 'ecommerce', 'e commerce', 'online store', 'online shop', 'online retail', 'retail',
+           'service', 'services', 'small business', 'business'}
+# The CIM pages whose words may say what the business sells, when its description does not.
+OFFER_PAGES = ('executive-summary', 'products-services')
+
+
+def _subject(deal, pages=()):
     """What the business sells in generic words ("hand-poured soy candles", from the description with every identifier
-    taken out), for searches and prompts; its business type when the description does not say (a search for "e-commerce
-    products" found a papaya and make-up for a candle maker)."""
-    for match in SELLS.finditer(_offer(deal) or ''):
-        words = match.group(1).split()
-        if 2 <= len(words) <= 5 and words[0].lower() not in PRONOUNS:
-            return ' '.join(words).lower()
+    taken out, else from the CIM's opening and products pages), for searches and prompts; its business type when none of
+    them says (a search for "e-commerce products" found a papaya and make-up for a candle maker); '' when that type is
+    generic."""
+    texts = [_offer(deal)] + [_generic(deal, sentence) for page in pages or () if page.get('key') in OFFER_PAGES
+                              for field in ('lede', 'headline', 'body') for sentence in _sentences(page.get(field))]
+    for text in texts:
+        for match in SELLS.finditer(text or ''):
+            words = match.group(1).split()
+            if 2 <= len(words) <= 5 and words[0].lower() not in PRONOUNS:
+                return ' '.join(words).lower()
     words = stock.suggested_query(deal)
-    return words if words and words != 'other' else 'small business'
+    return '' if words in GENERIC else words
+
+
+def _sentences(text):
+    import re
+
+    return [s for s in re.split(r'(?<=[.!?])\s', ' '.join(str(text or '').split())) if s]
 
 
 def _offer(deal):
     """What the business sells, in generic words: the first sentence of its description with every identifier (name,
     website, owner) and web address taken out, at most about 100 characters; '' when nothing generic remains."""
+    return _generic(deal, (_sentences(deal.description) or [''])[0])
+
+
+def _generic(deal, text):
+    """`text` with every identifier of the deal (name, website, owner) and web address taken out, at most about 100
+    characters; '' when fewer than three words remain."""
     import re
 
-    text = re.split(r'(?<=[.!?])\s', ' '.join((deal.description or '').split()), maxsplit=1)[0]
     text = re.sub(r'https?://\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|co|io|shop|store|test|example)\b\S*', ' ', text)
     for name in stock._names(deal):
         text = stock._pattern(name).sub(' ', text)
@@ -166,15 +188,21 @@ MOST_SITE_PICTURES = 10
 SITE_SLOTS = (('logo', 200), ('cover', 1400), ('key:products-services', 800), ('key:operations-team', 800))
 
 
+def site_rank(p):
+    """The order the company's pictures are taken in: the logo first (the one in the page header before any other), then
+    shared, product and work pictures."""
+    return (not p['logo'], not p.get('header'), not p['shared'], not PRODUCT.search(p['url'] + p['page']),
+            not WORK.search(f"{p['alt']} {p['url']} {p['page']}"))
+
+
 def _site_files(deal, found):
     """The company's pictures downloaded and stored with their provenance: the logo first, then shared, product and work pictures."""
     from django.utils import timezone
 
     from deals import website
 
-    rank = lambda p: (not p['logo'], not p['shared'], not PRODUCT.search(p['url'] + p['page']), not WORK.search(f"{p['alt']} {p['url']} {p['page']}"))  # noqa: E731
     stored = []
-    for picture in sorted(found, key=rank)[:MOST_SITE_PICTURES]:
+    for picture in sorted(found, key=site_rank)[:MOST_SITE_PICTURES]:
         try:
             data = website.fetch_picture(picture['url'])
             name = picture['url'].split('?')[0].rsplit('/', 1)[-1][:80] or 'picture'
@@ -269,22 +297,25 @@ def choose_pictures(deal, pages, job=None):
     filled = images.placed(deal, pages)
     taken = {'cover'} if filled['cover'] else set()
     taken |= {f"key:{pages[n - 1]['key']}" for n in filled['pages'] if pages[n - 1].get('key')}
-    subject, placed, used = _subject(deal), {}, set()
+    subject, placed, used = _subject(deal, pages), {}, set()
+    # the cover may show the category even when only a generic type is known; a page shows nothing rather than an unrelated photo
+    fallback = subject or stock.suggested_query(deal)
+    cover_subject = fallback if fallback not in ('', 'other') else 'small business'
     for slot in _slots(pages):
         if slot in taken or slot in before or slot in emptied:
             continue
         topic = TOPICS.get(slot[4:], '') if slot != 'cover' else ''
         stored, source = _own_picture(deal, slot, used)
         try:
-            if stored is None and slot not in ILLUSTRATIVE:
+            if stored is None and (slot not in ILLUSTRATIVE or slot != 'cover' and not subject):
                 continue
             if stored is None and stock.connected():
                 try:
-                    stored, source = _stock_picture(deal, slot, f'{subject} {topic}'.strip())
+                    stored, source = _stock_picture(deal, slot, f'{subject if slot != "cover" else cover_subject} {topic}'.strip())
                 except stock.StockError as exc:  # a limit or an outage: an AI-generated image instead
                     logger.warning('Unsplash for %s of deal %s: %s', slot, deal.id, exc)
             if stored is None and can_generate():
-                stored, source = _generated_picture(deal, slot, subject, topic, job)
+                stored, source = _generated_picture(deal, slot, subject if slot != 'cover' else cover_subject, topic, job)
             if stored is not None:
                 images.set_placement(deal, stored, slot, source, stored.license_name or '', pages)
                 used.add(stored.id)

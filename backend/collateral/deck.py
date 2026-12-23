@@ -59,11 +59,13 @@ def context_for(deal, pages, pictures, brand):
 def facts_for(deal, pages):
     """Up to four facts for the opening page: the snapshot's own rows that are not results, then what the intake knows."""
     rows = [list(r) for p in pages if p.get('key') == 'executive-summary' for r in p.get('snapshot') or []]
+    from deals.website import without_tracking
+
     found = [(label, value) for label, value in rows if not re.search(r'revenue|sde|ebitda|margin|profit', label, re.I)]
-    known = {label.lower() for label, _v in found}
+    known = {label.lower().split()[0] for label, _v in found if label.strip()}  # "Business type" already says the business (D103)
     for label, value in (('Business', getattr(deal, 'industry', '')), ('Website', getattr(deal, 'website', '')), ('Seller', '')):
         if value and str(value).strip().lower() != 'other' and label.lower() not in known:
-            found.append((label, re.sub(r'^https?://(?:www\.)?|/$', '', str(value).strip())))
+            found.append((label, without_tracking(str(value)) if label == 'Website' else str(value).strip()))
     return [(label, value) for label, value in found if len(value) <= 44][:4]
 
 

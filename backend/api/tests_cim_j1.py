@@ -46,6 +46,32 @@ class PrimitiveTest(SimpleTestCase):
         self.assertLess(width, compositions.WIDE * 0.75)
         self.assertEqual(measure.line_count(title, width, compositions.TITLE_SIZE, True), 2)
 
+    def test_a_balanced_title_keeps_room_to_spare(self):
+        # D103: balanced to the exact limit, a renderer a little wider than the measure pushed a word onto a third line.
+        for title in ('Oats Overnight encourages subscriptions with first-order perks and subscriber discounts',
+                      'Oats Overnight offers a convenient, high-protein breakfast in a range of flavors',
+                      'A $96M breakfast brand that earns two-thirds of its gross profit from customers it sells to directly'):
+            with self.subTest(title=title):
+                width, lines = compositions.title_box(title, logo=True)
+                self.assertEqual(lines, 2)
+                self.assertEqual(measure.line_count(title, (width - 0.12) * 0.96, compositions.TITLE_SIZE, True), 2)
+
+    def test_three_short_columns_take_larger_type(self):
+        # D103: three one-line points no longer sit in 15 pt type at the top of an empty page.
+        page = {'topic': 'Business overview', 'title': 'Oats Overnight reaches breakfast shoppers online and in retail',
+                'points': [{'title': 'High-Protein Breakfast', 'text': 'Convenient overnight oatmeal in varied flavors.'},
+                           {'title': 'Brand Recognition', 'text': 'Established breakfast brand.'},
+                           {'title': 'Recurring Revenue', 'text': 'Direct subscriptions and repeat purchases.'}]}
+        cells = [e for e in compositions.columns(page) if e['role'] == 'words' and e['name'].startswith('column ')]
+        self.assertEqual(len(cells), 3)
+        self.assertTrue(all(c['paras'][-1]['runs'][0]['size'] > 15 for c in cells), [c['paras'][-1]['runs'][0]['size'] for c in cells])
+
+    def test_a_few_short_rows_spread_over_the_page(self):
+        items = [{'title': 'Overnight Oatmeal Range', 'text': 'The product range centers on overnight oatmeal.'},
+                 {'title': 'Online and Retail', 'text': 'Sold online, on Amazon and in retail.'}]
+        found = [e for e in compositions._flow_rows('point', items, 0.55, 1.62, 12.2, 5.0, title_w=3.6) if e['name'] in ('point 1', 'point 2')]
+        self.assertGreater(max(e['y'] + e['h'] for e in found) - 1.62, 2.5)
+
     def test_a_one_line_title_gives_its_room_to_the_page(self):
         self.assertLess(compositions.top_of({'title': 'Revenue reached $96.0M'}), compositions.TOP)
 
@@ -574,3 +600,24 @@ class AppendixTitleTest(SimpleTestCase):
         title = deck.appendix_title(['Inventory, Packaging and Warehousing', 'Marketing, Site Ops and Sales Channels'])
         self.assertEqual(title, 'Seller Interview — Inventory  ·  Marketing')
         self.assertEqual(deck.appendix_title(['General Information', 'KPI Data']), 'Seller Interview — General Information  ·  KPI Data')
+
+
+class CimWordingTest(SimpleTestCase):
+    """What the deck says about the company in its own words (D103)."""
+
+    def test_a_website_is_stored_without_tracking_parameters(self):
+        from api.views import normalize_website
+        self.assertEqual(normalize_website('oatsovernight.com/?utm_source=chatgpt.com'), 'oatsovernight.com')
+        self.assertEqual(normalize_website('https://www.acme.test/shop?utm_medium=x&page=2#top'), 'acme.test/shop?page=2')
+
+    def test_the_opening_facts_show_a_clean_website_and_one_business_row(self):
+        deal = SimpleNamespace(industry='E-commerce', website='oatsovernight.com/?utm_source=chatgpt.com')
+        pages = [{'key': 'executive-summary', 'snapshot': [['Business type', 'E-commerce']]}]
+        self.assertEqual(deck.facts_for(deal, pages), [('Business type', 'E-commerce'), ('Website', 'oatsovernight.com')])
+
+    def test_the_trailing_twelve_months_are_not_preceded_by_a_second_the(self):
+        page = {'lede': 'Oats Overnight generated $12.1M in revenue for the TTM (ending Nov 2026).'}
+        self.assertEqual(planner.base_of(4, page, {'logo': None})['title'],
+                         'Oats Overnight generated $12.1M in revenue for the twelve months to Nov 2026')
+        self.assertEqual(planner.base_of(4, {'lede': 'Revenue of $12.1M in TTM (ending Nov 2026)'}, {'logo': None})['title'],
+                         'Revenue of $12.1M in the twelve months to Nov 2026')

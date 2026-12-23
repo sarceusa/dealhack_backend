@@ -76,15 +76,29 @@ class RenderedPageChecksTest(CimTestBase):
                                          slides, [{'title': 'Highlights'}])
         self.assertEqual(found, [])
 
-    def test_a_substitute_font_is_major_and_the_cim_fonts_pass(self):
+    def test_a_page_drawn_without_the_cim_fonts_is_critical_and_the_cim_fonts_pass(self):
+        # D103: a page set in a substitute alone means the server lacks the CIM fonts; its lines no longer fit their boxes.
         slides = [slide(1, frame('Alpha bravo charlie'))]
-        found = editor.rendered_findings(pdf([('Alpha bravo charlie', 44, 130, 14)], font=None), slides, [{'title': 'A'}])
-        self.assertEqual([(f['severity'], f['check']) for f in found], [('major', 'visual')], found)
-        self.assertIn('Helvetica', found[0]['message'])
-        for name in ('Carlito', 'ABCDEF+Caladea-Bold', 'Calibri', 'DejaVuSans'):
+        for name in (None, 'DejaVuSans', 'ABCDEF+DejaVuSans-Bold'):
+            with self.subTest(font=name):
+                found = editor.rendered_findings(pdf([('Alpha bravo charlie', 44, 130, 14)], font=name), slides, [{'title': 'A'}])
+                self.assertEqual([(f['severity'], f['check']) for f in found], [('critical', 'visual')], found)
+                self.assertIn('Helvetica' if name is None else 'DejaVuSans', found[0]['message'])
+                self.assertIn('missing the CIM fonts', found[0]['message'])
+        for name in ('Carlito', 'ABCDEF+Caladea-Bold', 'Calibri'):
             with self.subTest(font=name):
                 self.assertEqual(editor.rendered_findings(pdf([('Alpha bravo charlie', 44, 130, 14)], font=name), slides,
                                                           [{'title': 'A'}]), [])
+
+    def test_dejavu_beside_the_cim_font_is_only_a_stand_in_for_symbols(self):
+        slides = [slide(1, frame('Alpha bravo charlie'), frame('Delta echo', y=3.0))]
+        document = pymupdf.open(stream=pdf([('Alpha bravo charlie', 44, 130, 14)]), filetype='pdf')
+        page = document[0]
+        page.insert_text((44, 240), 'Delta echo', fontsize=14, fontname='Courier')
+        for xref, _ext, _type, base, *_ in page.get_fonts():
+            if 'Carlito' not in base:
+                document.xref_set_key(xref, 'BaseFont', '/DejaVuSans')
+        self.assertEqual(editor.rendered_findings(document.tobytes(), slides, [{'title': 'A'}]), [])
 
     def test_an_empty_page_and_placeholder_text_are_critical_but_not_a_sellers_answer_in_the_appendix(self):
         slides = [slide(1, frame('Customers [Insert customer count]')), slide(2, frame('Products')),

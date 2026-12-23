@@ -70,6 +70,9 @@ SHARED_FACTS, SHARED_CHARS = 140, 170  # the company's other facts, short, so a 
 # Fonts the deck may be drawn with: the brand fonts (Calibri, Arial; Cambria in older versions), their metric-compatible
 # stand-ins, and the symbol fonts LibreOffice uses for bullets.
 FONTS = ('calibri', 'arial', 'cambria', 'carlito', 'liberationsans', 'caladea', 'dejavu', 'opensymbol', 'symbol')
+# The brand fonts and their stand-ins. DejaVu and the symbol fonts only stand in for characters these lack: a page drawn
+# without any of these was drawn in a substitute, because the server lacks the CIM fonts (D103).
+BRAND_FONTS = FONTS[:6]
 PLACEHOLDER_RE = re.compile(
     r'lorem ipsum|\[(?:insert|add|enter|placeholder|tbd|tbc|company name|name)\b[^\]]*\]|\{\{[^}]*\}\}|\bTBD\b|\bTBC\b'
     r'|\bplaceholder\b|\bas an ai\b|language model|seller interview: \d+ answered|financial review version', re.I)
@@ -197,8 +200,8 @@ def _font_names(pdf_page):
     return names
 
 
-def _allowed_font(name):
-    return name.replace(' ', '').lower().startswith(FONTS)
+def _allowed_font(name, allowed=FONTS):
+    return name.replace(' ', '').lower().startswith(allowed)
 
 
 def _missing(info, rendered_text):
@@ -256,7 +259,7 @@ def rendered_findings(pdf_bytes, slides, pages, pptx_bytes=None):
 
     from .visual_qa import page_checks, parity_findings
 
-    findings, fonts = [], {}
+    findings, fonts, bare = [], {}, False
     with pymupdf.open(stream=pdf_bytes, filetype='pdf') as document:
         if pptx_bytes:
             findings += parity_findings(pptx_bytes, document, slides, pages, _words)
@@ -271,9 +274,12 @@ def rendered_findings(pdf_bytes, slides, pages, pptx_bytes=None):
             severe = 'critical' if number else 'major'
             lines = _lines(pdf_page)
             text = '\n'.join(line['text'] for line in lines)
-            for name in _font_names(pdf_page):
-                if not _allowed_font(name):
+            names = _font_names(pdf_page)
+            branded = any(_allowed_font(n, BRAND_FONTS) for n in names)
+            for name in names:
+                if not _allowed_font(name, FONTS if branded else BRAND_FONTS):
                     fonts.setdefault(name, []).append(index + 1)
+            bare = bare or bool(names) and not branded
             if not text.strip() and not pdf_page.get_images():
                 findings.append(_finding(severe, 'visual', number, f'{where} is empty on the rendered slide. Save the pages '
                                                                     'again to render it, or remove the page.'))
@@ -312,10 +318,16 @@ def rendered_findings(pdf_bytes, slides, pages, pptx_bytes=None):
         names = ', '.join(sorted(fonts))
         slides_with = sorted({n for numbers in fonts.values() for n in numbers})
         listed = ', '.join(str(n) for n in slides_with[:8]) + ('…' if len(slides_with) > 8 else '')
-        findings.append(_finding('major', 'visual', None,
-                                 f'The PDF was drawn with a substitute font ({names}) on slide{"s" if len(slides_with) > 1 else ""} '
-                                 f'{listed}, so its line breaks can differ from the PowerPoint. Check those slides; an '
-                                 'administrator can install the CIM fonts (Carlito and Caladea) on the server.'))
+        if bare:  # whole slides in a substitute: their lines no longer fit the boxes measured for the brand font (D103)
+            findings.append(_finding('critical', 'visual', None,
+                                     f'The PDF was drawn with a substitute font ({names}) on slide{"s" if len(slides_with) > 1 else ""} '
+                                     f'{listed}: the server is missing the CIM fonts (Carlito and Caladea), so text runs past '
+                                     'its boxes. An administrator must install them; then make the CIM again.'))
+        else:
+            findings.append(_finding('major', 'visual', None,
+                                     f'The PDF was drawn with a substitute font ({names}) on slide{"s" if len(slides_with) > 1 else ""} '
+                                     f'{listed}, so its line breaks can differ from the PowerPoint. Check those slides; an '
+                                     'administrator can install the CIM fonts (Carlito and Caladea) on the server.'))
     return findings
 
 

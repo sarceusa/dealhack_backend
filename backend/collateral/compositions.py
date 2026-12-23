@@ -19,6 +19,7 @@ LEFT, WIDE = 0.55, 12.233
 RIGHT = LEFT + WIDE
 TOP, BOTTOM = 1.62, 6.88
 TITLE_SIZE = 24
+SPARE = 0.96  # a balanced title still fits its two lines in this share of its width: renderers break a little wider (D103)
 ONE_LINE = 0.36  # what a page with a one-line title gains
 SHADES = ('p1', 'p2', 'p3', 'p4')
 KINDS = {'panels': 'diagram', 'cover': 'image', 'executive': 'editorial', 'statement': 'editorial', 'highlights': 'exhibit', 'numbered': 'table', 'model': 'diagram', 'chain': 'diagram',
@@ -34,8 +35,10 @@ def title_box(text, logo=False, width=None):
     width = width or WIDE - (1.5 if logo else 0.4)
     lines = measure.line_count(text, width, TITLE_SIZE, True)
     least = width * 0.55
-    while lines == 2 and width > least and measure.line_count(text, width - 0.1, TITLE_SIZE, True) == 2:
+    while lines == 2 and width > least and measure.line_count(text, (width - 0.1) * SPARE, TITLE_SIZE, True) == 2:
         width -= 0.1
+    if measure.line_count(text, width * SPARE, TITLE_SIZE, True) > lines:
+        lines += 1  # it fits only with nothing to spare: laid out as one line longer, so it never runs into the page
     return width + 0.12, lines
 
 
@@ -76,7 +79,7 @@ def _short(text, most):
 def head(page, x=LEFT, width=None):
     """Topic, action title, and the company's logo when there is one."""
     title_w, lines = title_box(page['title'], page.get('logo'), width)
-    size = TITLE_SIZE if lines <= 2 else 20 if measure.line_count(page['title'], title_w, 20, True) <= 2 else 18
+    size = TITLE_SIZE if lines <= 2 else 20 if measure.line_count(page['title'], (title_w - 0.12) * SPARE, 20, True) <= 2 else 18
     elements = [words('topic', x, 0.36, min(9, width or 9), 0.2, para(run(page['topic'].upper(), NOTE, 'accentText', True, spacing=80))),
                 words('title', x, 0.59, title_w, 0.88, para(run(page['title'], size, 'p1', True), leading=0.95))]
     if page.get('logo') and not width:
@@ -109,7 +112,7 @@ def _flow_rows(name, items, x, y, w, h, title_w=0.0, sizes=(14, 13, BODY, 12, 11
     size = next((s for s in sizes if sum(needs(s)) + pad * len(items) <= h), sizes[-1])
     tall = needs(size)
     spare = max(0.0, (h - sum(tall)) / max(1, len(items)))
-    spare = min(spare, most)
+    spare = min(spare, most if len(items) > 3 else max(most, 1.2))  # a few short rows spread over the page (D103)
     elements = []
     for index, (item, need) in enumerate(zip(items, tall), start=1):
         row_h = need + spare
@@ -1054,7 +1057,7 @@ def columns(page):
     gap = 0.45
     cell_h = (foot - top - 0.2 * (lines - 1)) / lines
     size, found = 11, None
-    for size in (15, 14, 13, BODY, 12, 11.5, 11):
+    for size in (18, 16, 15, 14, 13, BODY, 12, 11.5, 11):  # short points take larger type, not an empty page (D103)
         cells = []
         for start in range(0, len(points), per_row):
             row = points[start:start + per_row]

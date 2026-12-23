@@ -3,8 +3,8 @@ as standalone exhibits follow the "Rapid Radios" sample):
 
 - Letter, 0.7" margins (0.65" at the bottom), Aptos (Calibri where Aptos is missing). No cover page, no contents page
   and no running header; a centred footer on every page: "{mark} | Seller Interview Workbook | {company}".
-- Page 1 opens with a right-aligned title block (the brand mark, "Seller Interview Workbook"), a rule, and the steps
-  for completing the workbook as grey paragraphs.
+- Page 1 opens with a right-aligned title block (the brand mark, "Seller Interview Workbook") and a rule; no numbered
+  steps for completing the workbook (D103; a returned file that still has them is read as before).
 - Numbered sections ("1. General Information"), some with a grey introduction. Questions (kind "question") are rows
   of a "Question / Diligence Topic | Seller Response" table with numbered questions ("1.2<tab>"); its header row
   repeats at the top of every page.
@@ -116,7 +116,7 @@ def text_on(fill):
 
 def workbook_details(interview):
     """What the workbook says about itself, from one place for the Word file and the editor and seller pages: brand
-    mark and colour, company, how to complete the workbook (the Word file's title block and footer use these), and
+    mark and colour, company (the Word file's title block and footer use these), and
     the deal's details, subtitle and confidentiality note (kept for the pages; the Word file has no cover now)."""
     deal, today = interview.deal, date.today()
     organization = deal.organization
@@ -132,15 +132,6 @@ def workbook_details(interview):
                     ('Version', f'Version {interview.version} · {today:%B} {today.day}, {today.year}'),
                     ('Business', ' · '.join(filter(None, [deal.industry, deal.website])))],
         'broker': broker,
-        'steps': [
-            'Answer each question in the Seller Response column, in as much detail as you can. Rows grow as you type.',
-            f'Answers marked "{SUGGESTED_LABEL}" were drafted from information already shared with your broker. Check '
-            'each one and correct anything that is inaccurate. To accept a suggestion as written, delete the '
-            f'"{SUGGESTED_LABEL}" line above it; a suggestion that still carries that line stays unconfirmed.',
-            'If a question does not apply, write "N/A - " followed by a short reason. Questions marked (optional) may '
-            'be left blank.',
-            f'Keep the questions and the tables as they are, and return the completed workbook to {broker}.',
-        ],
         'note': f'Confidential. Prepared by {organization.name} for {deal.owner_name}. Please do not forward this '
                 'workbook outside your advisory team.',
         'version': interview.version,
@@ -148,7 +139,7 @@ def workbook_details(interview):
 
 
 def workbook_payload(interview):
-    """The workbook's design for the editor and seller pages (JSON): the Word file's brand, colours, steps and
+    """The workbook's design for the editor and seller pages (JSON): the Word file's brand, colours and
     section introductions, so the pages on screen look like the file."""
     book = workbook_details(interview)
     return {**book, 'primary': f"#{book['primary']}", 'onPrimary': f"#{text_on(book['primary'])}",
@@ -235,7 +226,6 @@ def _styles(document, primary):
 
     add('Workbook Title', 20, primary, bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT)
     add('Workbook Rule', 10, after=3)
-    add('Workbook Step', 10, GREY, after=2)
     section = add('Workbook Section', 12.5, primary, bold=True, after=3, before=12, keep=True)
     # Outline level 1: the sections are listed in Word's navigation pane (the workbook has no contents page).
     _insert(section.element.get_or_add_pPr(), _element('w:outlineLvl', val=0), AFTER_OUTLINE)
@@ -284,18 +274,14 @@ def _page_setup(document, book):
 
 
 def _title_block(document, book):
-    """Page 1, above the first section: brand mark and title on the right, a rule, how to complete the workbook."""
+    """Page 1, above the first section: brand mark and title on the right and a rule, 10 pt above the first section."""
     for text in (book['mark'], TITLE):
         document.add_paragraph(text, style='Workbook Title')
     rule = document.add_paragraph(style='Workbook Rule')
     borders = _element('w:pBdr')
     borders.append(_element('w:bottom', val='single', sz=12, space=1, color='auto'))
     _insert(rule._p.get_or_add_pPr(), borders, AFTER_BORDERS)
-    steps = book['steps']
-    for number, step in enumerate(steps, start=1):
-        line = document.add_paragraph(f'{number}. {step}', style='Workbook Step')
-        if number == len(steps):
-            line.paragraph_format.space_after = Pt(10)
+    rule.paragraph_format.space_after = Pt(10)
 
 
 def _sections(interview):
@@ -698,7 +684,7 @@ def import_interview(data):
             text, style = paragraph_text(child).strip(), style_of(child)
             tagged = any(t.startswith(ROW_TAG) for t in tags)
             caption = CAPTION_RE.match(text)
-            heading = SECTION_RE.match(text) if style != 'Workbook Step' else None
+            heading = SECTION_RE.match(text) if style != 'Workbook Step' else None  # older files' numbered steps are not sections
             if (style == 'Workbook Note' and tagged) or style == 'Workbook Caption' or (tagged and caption) or heading:
                 if block is not None:
                     items.append(block.item())

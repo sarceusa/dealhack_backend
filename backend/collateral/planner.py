@@ -771,7 +771,8 @@ def _costs(record):
 
 def base_of(number, page, ctx):
     lede = (page.get('lede') or page.get('headline') or '').strip()
-    title = re.sub(r'\bTTM \(ending ([^)]+)\)', r'the twelve months to \1', lede or page.get('title') or '')
+    title = re.sub(r'\b(The |the )?TTM \(ending ([^)]+)\)', lambda m: f"{'The' if m.group(1) == 'The ' else 'the'} twelve months to {m.group(2)}",
+                   lede or page.get('title') or '')  # never "the the" (D103)
     return {'page': number, 'topic': (page.get('title') if lede else page.get('section')) or '', 'title': title.rstrip('.'), 'logo': ctx['logo']}
 
 

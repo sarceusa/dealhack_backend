@@ -133,13 +133,10 @@ class WorkbookTest(ApiTestBase):
         self.assertEqual((rule.text, bottom.get(qn('w:val')), bottom.get(qn('w:sz')), bottom.get(qn('w:color'))),
                          ('', 'single', '12', 'auto'))  # 1.5 pt
         self.assertEqual(rule.style.paragraph_format.space_after.pt, 3)
-        book = self.client.get(self.url).json()['deal']['interview']['workbook']
-        steps = paragraphs[3:3 + len(book['steps'])]
-        self.assertEqual([p.text for p in steps], [f'{n}. {step}' for n, step in enumerate(book['steps'], start=1)])
-        self.assertEqual({(str(p.style.font.color.rgb), p.style.font.size.pt) for p in steps}, {('5A5A5A', 10)})
-        self.assertEqual(steps[0].style.paragraph_format.space_after.pt, 2)
-        self.assertEqual(steps[-1].paragraph_format.space_after.pt, 10)
-        heading = paragraphs[3 + len(steps)]
+        # D103: no numbered steps for completing the workbook; the first section follows the rule.
+        self.assertEqual(rule.paragraph_format.space_after.pt, 10)
+        self.assertFalse([p for p in paragraphs if p.style.name == 'Workbook Step'])
+        heading = paragraphs[3]
         self.assertEqual((heading.style.name, heading.text),
                          ('Workbook Section', f'1. {self.interview.questions.first().section_title}'))
         # No cover page or contents page: nothing before the title, no page breaks, no links, no tables before 1.
@@ -150,7 +147,8 @@ class WorkbookTest(ApiTestBase):
         self.assertFalse(any(p.paragraph_format.page_break_before for p in paragraphs))
         self.assertFalse([br for br in body.iter(qn('w:br')) if br.get(qn('w:type')) == 'page'])
         text = '\n'.join(p.text for p in paragraphs)
-        for old in ('Contents', 'Confidential transaction materials', 'How to complete this workbook', 'Prepared for'):
+        for old in ('Contents', 'Confidential transaction materials', 'How to complete this workbook', 'Prepared for',
+                    'Rows grow as you type', 'were drafted from information', 'return the completed workbook'):
             self.assertNotIn(old, text)
 
     def test_a_centred_footer_on_every_page_and_no_header(self):
@@ -175,7 +173,7 @@ class WorkbookTest(ApiTestBase):
         self.assertEqual((style.font.bold, style.font.size.pt, str(style.font.color.rgb)), (True, 12.5, '1F4E79'))
         self.assertEqual({run.font.color.rgb for p in headings for run in p.runs}, {None})  # all one colour
         self.assertTrue(style.paragraph_format.keep_with_next)
-        self.assertEqual(headings[0].paragraph_format.space_before, 0)  # the first follows the steps
+        self.assertEqual(headings[0].paragraph_format.space_before, 0)  # the first follows the title block
         self.assertIsNone(headings[1].paragraph_format.space_before)
         self.assertEqual(style.paragraph_format.space_before.pt, 12)
         intro = next(p for p in document.paragraphs if 'industry and market' in p.text)  # the AI section's introduction
@@ -258,13 +256,11 @@ class WorkbookTest(ApiTestBase):
         self.assertIn({'label': 'Prepared for', 'value': 'Ann Owner'}, book['details'])
         self.assertIn({'label': 'Deal reference', 'value': self.deal['code']}, book['details'])
         self.assertTrue(book['subtitle'] and book['note'] and book['broker'])
-        self.assertEqual(len(book['steps']), 4)
+        self.assertNotIn('steps', book)  # D103: no steps for completing the workbook
         self.assertIn('Questions about the industry and market', book['intros'][INDUSTRY_SECTION])
-        document = self.workbook()  # one source: the Word file shows the same brand, title and steps
+        document = self.workbook()  # one source: the Word file shows the same brand and title
         texts = [p.text for p in document.paragraphs]
         self.assertEqual(texts[0], book['mark'])
-        for number, step in enumerate(book['steps'], start=1):
-            self.assertIn(f'{number}. {step}', texts)
         self.assertEqual(document.sections[0].footer.paragraphs[0].text,
                          f"{book['mark']} | Seller Interview Workbook | {book['company']}")
 

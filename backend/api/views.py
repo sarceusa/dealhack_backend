@@ -112,8 +112,9 @@ def normalize_website(raw):
     value = (raw or '').strip()
     if not value:
         return ''
-    value = re.sub(r'^[a-z][a-z0-9+.-]*://', '', value, flags=re.I)
-    value = re.sub(r'^www\.', '', value, flags=re.I).rstrip('/')
+    from deals.website import without_tracking
+
+    value = without_tracking(value)  # no scheme, 'www.', fragment or tracking parameters (D103)
     host = value.split('/', 1)[0].split('?', 1)[0].lower()
     if not DOMAIN_RE.match(host):
         raise ApiError('Website: enter a domain such as ecommerce.com')
