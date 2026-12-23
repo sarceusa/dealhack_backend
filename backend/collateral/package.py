@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 from django.conf import settings
 from django.utils import timezone
+from django.core.exceptions import ObjectDoesNotExist
 
 from deals.permissions import deal_role, visible_deals
 from deals.validity import validity
@@ -257,7 +258,10 @@ def calendar_month(organization, user, month):
     visible = set(visible_deals(user, Deal.objects.filter(id__in=deal_ids)).values_list('id', flat=True))
     items = []
     for s in slots:
-        deal = s.launch.deal if s.launch_id else None
+        try:
+            deal = s.launch.deal if s.launch_id else None
+        except ObjectDoesNotExist:
+            deal = None
         shown = deal is not None and deal.id in visible
         items.append({'date': s.slot_date.isoformat(), 'period': s.period.upper(), 'status': s.status,
                       'dealId': str(deal.id) if shown else None,
