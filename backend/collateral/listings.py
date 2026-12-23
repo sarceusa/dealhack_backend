@@ -297,6 +297,8 @@ def admin_recipients(organization):
 
 @transaction.atomic
 def save_launch(deal, data, user):
+    if deal.is_synthetic:
+        raise ListingError('This is a demonstration deal with made-up figures: it cannot be launched', status=409)
     _lock_deal(deal)
     listing = approved_listing(deal)
     if listing is None:

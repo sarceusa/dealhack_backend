@@ -65,7 +65,7 @@ def backend_env():
         'DJANGO_ALLOWED_HOSTS': '127.0.0.1,localhost', 'DJANGO_CSRF_TRUSTED_ORIGINS': APP, 'FRONTEND_ORIGIN': APP,
         # Mock AI only: no external AI service, whatever the project's .env says (settings read .env with setdefault).
         'AI_PROVIDERS_ENABLED': 'mock', 'GROQ_API_KEY': '', 'ANTHROPIC_API_KEY': '', 'AI_RESEARCH': '0',
-        'CIM_AUTO_PICTURES': '0', 'UNSPLASH_ACCESS_KEY': '',  # no outside photo service from a test run
+        'CIM_AUTO_PICTURES': '0', 'CIM_WEBSITE_PICTURES': '0', 'UNSPLASH_ACCESS_KEY': '',  # no outside photo service from a test run
         'JOBS_INLINE': '1', 'JOBS_INLINE_BACKGROUND': '1', 'CIM_AUTODRAFT': '1', 'LISTING_AUTODRAFT': '1',
         'RUN_SCHEDULER': '0', 'EMAIL_BACKEND': 'django.core.mail.backends.filebased.EmailBackend',
         'EMAIL_FILE_PATH': str(OUT / 'mail'), 'EMAIL_DELIVERS': '1', 'PYTHONIOENCODING': 'utf-8',

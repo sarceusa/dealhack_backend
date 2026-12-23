@@ -378,6 +378,8 @@ def serialize_org(org):
             'calendarRules': org.calendar_rules or {}, 'cimTheme': (org.writing_rules or {}).get('cimTheme') or {},
             'cimNotice': (org.writing_rules or {}).get('cimNotice') or '',
             'cimAbout': (org.writing_rules or {}).get('cimAbout') or '', 'hasLogo': bool(org.logo_key),
+            'cimContact': (org.writing_rules or {}).get('cimContact') or {},
+            **{key: (org.writing_rules or {}).get(key) or default for key, default in CIM_CHOICES.items()},
             'budgetRules': org.budget_rules or {}}
 
 
@@ -404,7 +406,10 @@ DOMAIN_RE = re.compile(r'^(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+$')
 # Brand rules that change what listings and CIMs say: an administrator's edit waits for the owner's approval.
 # Operational settings (admin emails, calendar) apply at once.
 OWNER_APPROVED = ('representation', 'representationBrand', 'domain', 'opener', 'channels', 'cimTheme', 'cimNotice',
-                  'cimAbout', 'marketing')
+                  'cimAbout', 'marketing', 'cimContact', 'cimFooter', 'cimFont', 'cimCoverStyle', 'cimSourceNotes',
+                  'cimConfidentiality')
+# How a brand's CIM looks and what its pages say besides the two brand texts (D88), with what an unset one means.
+CIM_CHOICES = {'cimFooter': '', 'cimFont': 'Calibri', 'cimCoverStyle': 'photo', 'cimSourceNotes': 'footer', 'cimConfidentiality': ''}
 # The brand's own CIM pages (Important Notice, About Us): written by the brand, never by the AI.
 BRAND_TEXT_KEYS, MAX_BRAND_TEXT = ('cimNotice', 'cimAbout'), 4000
 
@@ -436,6 +441,34 @@ def clean_brand_text(value, label):
     if len(text) > MAX_BRAND_TEXT:
         raise ApiError(f'{label} must be at most {MAX_BRAND_TEXT} characters')
     return text
+
+
+def clean_cim_settings(data):
+    """The brand's CIM contact, footer, font, cover style, source notes and extra confidentiality lines, checked: none may
+    name another brokerage (collateral.branding leaves such text out of the deck as well)."""
+    from collateral.branding import CONTACT_FIELDS, SOURCE_NOTES
+    from collateral.pptx_builder import COVER_STYLES, FONTS
+
+    changes = {}
+    if 'cimContact' in data:
+        contact = data['cimContact'] or {}
+        if not isinstance(contact, dict) or any(not isinstance(v, str) for v in contact.values()):
+            raise ApiError('The CIM contact must have a name, email and phone as text')
+        contact = {k: ' '.join(contact.get(k, '').split())[:200] for k in CONTACT_FIELDS}
+        if contact['email'] and not EMAIL_RE.match(contact['email'].lower()):
+            raise ApiError('Not a valid email address: ' + contact['email'])
+        changes['cimContact'] = {k: v for k, v in contact.items() if v}
+    if 'cimFooter' in data:
+        changes['cimFooter'] = ' '.join(str(data['cimFooter'] or '').split())[:60]
+    for key, choices, label in (('cimFont', FONTS, 'CIM font'), ('cimCoverStyle', COVER_STYLES, 'CIM cover'),
+                                ('cimSourceNotes', SOURCE_NOTES, 'Research sources')):
+        if key in data:
+            if data[key] not in choices:
+                raise ApiError(f'{label} must be one of: ' + ', '.join(choices))
+            changes[key] = data[key]
+    if 'cimConfidentiality' in data:
+        changes['cimConfidentiality'] = clean_brand_text(data['cimConfidentiality'] or '', 'The extra confidentiality lines')[:1000]
+    return changes
 
 
 def normalize_representation(value):
@@ -481,6 +514,7 @@ def clean_brand_changes(data):
     for key, label in zip(BRAND_TEXT_KEYS, ('The Important Notice', 'About Us')):
         if key in data:
             changes[key] = clean_brand_text(data[key] if data[key] is not None else '', label)
+    changes.update(clean_cim_settings(data))
     if 'domain' in data:
         domain = str(data['domain'] or '').strip().lower().removeprefix('https://').removeprefix('http://').strip('/')
         if domain and not DOMAIN_RE.match(domain):
@@ -548,7 +582,7 @@ def apply_brand_changes(org, changes):
         if key in changes:
             org.email_recipients = {**(org.email_recipients or {}), role: changes[key]}
             fields.add('email_recipients')
-    for key in ('cimTheme',) + BRAND_TEXT_KEYS:
+    for key in ('cimTheme', 'cimContact', *CIM_CHOICES) + BRAND_TEXT_KEYS:
         if key in changes:
             org.writing_rules = {**(org.writing_rules or {}), key: changes[key]}
             fields.add('writing_rules')

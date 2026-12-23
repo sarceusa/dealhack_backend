@@ -1,76 +1,45 @@
-"""Editable 16:9 PowerPoint from CIM pages, plus the geometry plan used for deterministic layout checks (Track B3).
+"""The editable 16:9 PowerPoint of a CIM: the brand's theme, the seller's answers in the appendix, and the file itself.
 
-The deck: the cover (company name, the brand's logo, a picture), the brand's Important Notice, a contents slide and a
-divider before each section (when the pages name two or more sections), the pages, and the brand's About Us before
-the appendix. Each page is drawn in its layout: text (with a picture beside it when one is placed), key-figure tiles
-with a chart, a table (continued on further slides when it is long), a chart, or the seller's questions and answers.
-Tables, charts and tiles are native PowerPoint objects the broker can edit.
+The slides come from collateral.deck.plan_deck (renderer j1, D90): collateral.planner chooses a design for what each page
+says, collateral.compositions lays it out, and collateral.drawing draws it with native text boxes, tables, charts and
+shapes, so a broker can edit every one of them in PowerPoint. This module keeps the brand (colours, font, logo, notice, About
+text, contacts), the running columns of the appendix, and build_pptx, which puts the planned elements on slides.
 
-Layout is decided by code (the brand's colours and logo, fixed safe areas); the AI only writes text. Brokers do not
-pick a theme: the SOW excludes broker-selectable OM themes. Text is set in Calibri with Cambria headings; the server
-renders them with the metric-compatible Carlito and Caladea fonts, so line breaks match PowerPoint's. Chart series use
-the validated categorical palette of the interview charts (a brand's dark primary colour reads as black in a chart).
+Layout is decided by code; the AI only writes text. Brokers do not pick a theme: the SOW excludes broker-selectable OM
+themes. Text is set in the brand's font (Calibri, or Arial); the server renders them with the metric-compatible Carlito
+and Liberation Sans fonts, so line breaks match PowerPoint's.
 """
 import io
-import math
 import re
-from datetime import date
-from pathlib import Path
 
-from django.conf import settings
-from PIL import Image
 from pptx import Presentation
-from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION, XL_MARKER_STYLE, XL_TICK_MARK
-from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
-from dealhack.services.layout import validate_slide
-
+from . import measure
 from .blocks import CURRENCY_SYMBOLS, block_lines
+from .facts import without_label
 
 WIDTH, HEIGHT = 13.333, 7.5
 # Bump when the slides a given input produces change, so saving unchanged pages builds a new version.
-RENDERER_VERSION = 'b5'
+RENDERER_VERSION = 'j1'
 TEMPLATE_KEY = 'brand-16x9'
 DEFAULT_THEME = {'primary': '142B4C', 'accent': 'C8A24A', 'text': '1D2433', 'muted': '6B7385', 'background': 'FFFFFF',
-                 'heading': '', 'font': 'Calibri', 'headingFont': 'Cambria'}
+                 'heading': '', 'font': 'Calibri', 'headingFont': 'Calibri'}
+FONTS = ('Calibri', 'Arial')  # brand fonts with metric-compatible server fonts (Carlito, Liberation Sans)
 THEME_COLOURS = ('primary', 'accent', 'text', 'muted', 'background', 'heading')
 HEX = re.compile(r'^#?([0-9A-Fa-f]{6})$')
 WHITE, LIGHT, GRID, AXIS = 'FFFFFF', 'F3F5F8', 'E7E7E7', 'C2C2C2'
-SERIES = ('257DE0', 'F47230', '00B894', 'F2A600', 'EE7FAC', '008A17', '6A4CE2', 'EC4647')  # interviews.charts.PALETTE
-MAX_SLICES, MAX_MARKERS = 8, 8
-APPENDIX = 'Appendix'  # collateral.outline.APPENDIX: About Us goes before it
 
 # Geometry (inches). Content sits between TOP and BOTTOM; the footer below.
-LEFT, CONTENT_W = 0.6, 12.1
+LEFT, CONTENT_W = 0.55, 12.233
 TOP, BOTTOM = 1.55, 6.75
-EYEBROW = (0.6, 0.3, 12.1, 0.32)
-TITLE_UNDER_EYEBROW = (0.6, 0.62, 12.1, 0.83)
-TITLE_ALONE = (0.6, 0.45, 12.1, 0.9)
-FOOTER_Y, FOOTER_H = 6.85, 0.35
-FOOTER_LOGO = (11.5, 6.84, 1.2, 0.36)
-# Picture slots. The cover picture fills the right panel edge to edge (outside the text safe area on purpose, so it is
-# not a checked element); a page picture sits beside a narrower body.
-COVER_PICTURE = {'x': 0, 'y': 0, 'w': WIDTH, 'h': HEIGHT}  # full bleed, under the brand panel
-COVER_PANEL_W = 7.6  # the see-through brand panel over the cover photo, holding the text
-COVER_PANEL_ALPHA = 86  # percent opacity of that panel
-PAGE_PICTURE = {'x': 8.3, 'y': TOP, 'w': 4.4, 'h': BOTTOM - TOP}
-PICTURED_BODY_W = 7.4  # a text page's body beside its picture
+COVER_STYLES = ('photo', 'solid')
 PICTURE_LAYOUTS = ('text', 'text-image', 'notice', 'contents')
-# The Executive Summary's company snapshot: a two-column table beside the text.
-SNAPSHOT_BODY_W = 7.2
-SNAPSHOT_X = LEFT + SNAPSHOT_BODY_W + 0.4
-SNAPSHOT_W = LEFT + CONTENT_W - SNAPSHOT_X
-SNAPSHOT_WIDTHS = (1.75, SNAPSHOT_W - 1.75)
-MAX_SNAPSHOT = 9
-# Numbered point cards (Key Investment Highlights, Growth Opportunities): up to six, two or three to a row.
-MAX_POINTS, POINT_GAP = 6, 0.22
-POINT_TEXT_SIZES = (14, 13, 12, 11)
-# A text page's takeaway line (page['headline']) sits between the title and the body, in the body's column.
-HEADLINE_SIZE, HEADLINE_GAP = 16, 0.12
+# The most reasons or initiatives a page takes.
+MAX_POINTS = 6
 LONG_WORD = re.compile(r'\S{24,}')
 NUMBER_CELL = re.compile(r'^[(\-−+]?[$€£]?\s?\d[\d,.]*\s?[%KMBkmb]?\)?$|^—$|^n/a$')
 
@@ -129,6 +98,15 @@ def finish_theme(theme):
                      band=LIGHT if background == WHITE else _mix(background, '000000', 0.03), grid=GRID,
                      headerFill=theme['primary'], headerText=WHITE)
     theme['dark'] = dark
+    # A light tint of the accent for figure panels and key-insight boxes, and the accent as text where it reads.
+    theme['tint'] = theme['panel'] if dark else _mix(background, theme['primary'], 0.055)
+    if contrast(theme['accent'], background) >= 4.5:
+        theme['accentText'] = theme['accent']
+    elif not dark and contrast(_mix(theme['accent'], '000000', 0.35), background) >= 4.5:
+        theme['accentText'] = _mix(theme['accent'], '000000', 0.35)
+    else:
+        theme['accentText'] = theme['heading']
+    theme['divider'] = theme['panel'] if dark else _mix(background, theme['primary'], 0.06)
     return theme
 
 
@@ -136,41 +114,41 @@ def theme_for(organization):
     """The brand's CIM look: the owner console's theme (writing_rules['cimTheme']), over the older
     listing_rules['cim_theme'], over the defaults, then the derived colours (finish_theme). Only valid #RRGGBB colours
     are taken. `background` is the colour of every slide; `heading` the titles' colour."""
-    theme = dict(DEFAULT_THEME)
-    for source in ((organization.listing_rules or {}).get('cim_theme'), (organization.writing_rules or {}).get('cimTheme')):
+    from .branding import logo_bytes, palette_from_logo
+
+    theme, chosen = dict(DEFAULT_THEME), False
+    rules = organization.writing_rules or {}
+    for source in ((organization.listing_rules or {}).get('cim_theme'), rules.get('cimTheme')):
+        if isinstance(source, str):  # the owner console stores the theme as JSON text
+            import json
+            try:
+                source = json.loads(source or '{}')
+            except ValueError:
+                source = {}
+        chosen = chosen or any(HEX.match(str(source.get(k) or '')) for k in ('primary', 'accent')) if isinstance(source, dict) else chosen
         for key in THEME_COLOURS:
-            match = HEX.match(str((source or {}).get(key) or ''))
+            match = HEX.match(str((source or {}).get(key) or '') if isinstance(source, dict) else '')
             if match:
                 theme[key] = match.group(1).upper()
+    logo = None if chosen else logo_bytes(organization)
+    if logo:  # a brand with a logo but no colours takes them from the logo, never another brokerage's
+        theme.update(palette_from_logo(logo))
+    if rules.get('cimFont') in FONTS:
+        theme['font'] = theme['headingFont'] = rules['cimFont']
+    theme['coverStyle'] = rules.get('cimCoverStyle') if rules.get('cimCoverStyle') in COVER_STYLES else 'photo'
     return finish_theme(theme)
 
 
 def brand_for(organization):
-    """The brand's own CIM content from the owner console: Important Notice and About Us text, and the logo
-    ({'notice', 'about', 'name', 'logo': bytes | None, 'logoSize': (w, h) | None})."""
-    rules = organization.writing_rules or {}
-    brand = {'name': organization.name, 'notice': str(rules.get('cimNotice') or '').strip(),
-             'about': str(rules.get('cimAbout') or '').strip(), 'logo': None, 'logoSize': None}
-    if organization.logo_key:
-        try:
-            data = (Path(settings.PRIVATE_MEDIA_ROOT) / organization.logo_key).read_bytes()
-            with Image.open(io.BytesIO(data)) as image:
-                brand['logo'], brand['logoSize'] = data, image.size
-        except (OSError, ValueError):
-            pass
-    return brand
+    """The brand's own CIM content from the owner console, checked for other brokerages' names (collateral.branding)."""
+    from .branding import brand_content
+
+    return brand_content(organization)
 
 
 def brand_problems(brand):
-    """The brand content a CIM is missing (each a waivable Major finding)."""
-    problems = []
-    if not brand['notice']:
-        problems.append('The brand has no Important Notice text, so the CIM has no Important Notice page. The owner adds '
-                        'it in Owner → Brands → CIM text.')
-    if not brand['about']:
-        problems.append('The brand has no About Us text, so the CIM has no About Us page. The owner adds it in '
-                        'Owner → Brands → CIM text.')
-    return problems
+    """[(severity, message)] of the brand's CIM content."""
+    return list(brand.get('findings') or [])
 
 
 def page_text(page):
@@ -185,27 +163,15 @@ def page_text(page):
     return '\n\n'.join(p for p in parts if p.strip())
 
 
-# ---- text measures (estimates: Calibri averages about half an em a character) -------------------
-
-def _per_line(width, size):
-    return max(1, int((width - 0.2) * 144 / size * 0.92))
+# ---- text measures (real font widths, collateral.measure) ----------------------------------------------------
 
 
-def _line_count(text, width, size):
-    per_line = _per_line(width, size)
-    return sum(max(1, math.ceil(len(part) / per_line)) for part in str(text).split('\n'))
+def _line_count(text, width, size, bold=False):
+    return measure.line_count(text, max(width - 0.2, 0.2), size, bold)
 
 
-def _text_height(text, width, size, spacing=1.2):
-    return _line_count(text, width, size) * size * spacing / 72 + 0.1
-
-
-def _fit_size(text, width, height, sizes):
-    """The largest of `sizes` at which the text fits the box (the smallest when none does)."""
-    for size in sizes:
-        if _text_height(text, width, size) <= height:
-            return size
-    return sizes[-1]
+def _text_height(text, width, size, spacing=1.0):
+    return _line_count(text, width, size) * size * measure.LEADING * spacing / 72 + 0.1
 
 
 def _box(name, role, rect, **extra):
@@ -213,56 +179,7 @@ def _box(name, role, rect, **extra):
     return {'name': name, 'role': role, 'x': round(x, 3), 'y': round(y, 3), 'w': round(w, 3), 'h': round(h, 3), **extra}
 
 
-def _fit_picture(size, box_w, box_h):
-    """(w, h) of a picture of `size` pixels scaled to fit the box, keeping its shape."""
-    if not size or not size[0] or not size[1]:
-        return box_w, box_h
-    ratio = size[0] / size[1]
-    return (box_w, box_w / ratio) if box_w / ratio <= box_h else (box_h * ratio, box_h)
-
-
 # ---- slide plans ---------------------------------------------------------------------------------
-
-TITLE_SIZES = (26, 24, 22, 20)  # a long title (an appendix page's "(continued)" parts) shrinks until it fits its box
-
-
-def caps_measure(text):
-    """Text as wide as `text` set in small capitals (about 15% wider than lower case), for the fit estimates."""
-    text = str(text)
-    return text + 'n' * math.ceil(sum(1 for c in text if c.islower()) * 0.15)
-
-
-def _heading(name, page, title):
-    """The section label (eyebrow) and the title of a content slide: the title in small capitals, the brand's
-    heading colour."""
-    section = (page or {}).get('section')
-    if not section:
-        size = _fit_size(caps_measure(title), TITLE_ALONE[2], TITLE_ALONE[3], TITLE_SIZES)
-        return [_box(f'{name} title', 'text', TITLE_ALONE, text=title, size=size, heading=True, bold=True, color='heading',
-                     caps=True)]
-    size = _fit_size(caps_measure(title), TITLE_UNDER_EYEBROW[2], TITLE_UNDER_EYEBROW[3], TITLE_SIZES)
-    return [_box(f'{name} section', 'text', EYEBROW, text=section.upper(), size=11, bold=True, color='accent'),
-            _box(f'{name} title', 'text', TITLE_UNDER_EYEBROW, text=title, size=size, heading=True, bold=True,
-                 color='heading', caps=True)]
-
-
-def _body(name, rect, text, sizes=(16, 15, 14, 13, 12, 11)):
-    size = _fit_size(text, rect[2], rect[3], sizes)
-    return _box(f'{name} body', 'text', rect, text=text, size=size, color='text', justify=True)
-
-
-def body_room(headline='', pictured=False, snapshot=False):
-    """(width, height) in inches of a text page's body: narrower beside a picture or the company snapshot, shorter
-    under a headline. The AI writer checks its text against this room (collateral.writer)."""
-    width = SNAPSHOT_BODY_W if snapshot else PICTURED_BODY_W if pictured else CONTENT_W
-    top = TOP + (_text_height(headline, width, HEADLINE_SIZE) + HEADLINE_GAP if headline else 0)
-    return width, BOTTOM - top
-
-
-def fits(text, width, height, size):
-    """True when the text fits the box at `size` points (the renderer's own estimate)."""
-    return _text_height(text, width, size) <= height
-
 
 def _layout(page):
     """The page's drawing layout: its own when its blocks allow it, otherwise inferred from the blocks."""
@@ -272,6 +189,8 @@ def _layout(page):
         return 'divider'
     if layout == 'qa' or 'qa' in types:
         return 'qa'
+    if layout in ('charts', 'bridge') and 'chart' in types:
+        return layout
     for kind in ('kpis', 'table', 'chart'):
         if layout == kind and kind in types:
             return kind
@@ -291,439 +210,289 @@ def _column_widths(columns, rows, limit=CONTENT_W, least=8.5):
 
 
 def _row_height(cells, widths, size=11):
-    lines = max(_line_count(cell, w + 0.04, size) for cell, w in zip(cells, widths))
-    return max(0.3, 0.12 + lines * size * 1.2 / 72)
+    lines = max(_line_count(cell, w + 0.02, size) for cell, w in zip(cells, widths))
+    return max(0.3, 0.12 + lines * size * measure.LEADING / 72)
 
 
-def _table_slides(name, page, title, block, intro, first_slide):
-    """Slides for one table: the first under the page's title (with `intro` text beside or above it), the rest
-    "(continued)" with the header row again."""
+def _table_slides(name, block):
+    """The slides' elements for one wide or long table of the appendix, its header row again on each."""
     columns, rows = block['columns'], block['rows']
-    widths = _column_widths(columns, rows)
+    size = 11
+    widths = _column_widths(columns, rows, least=CONTENT_W if len(columns) <= 6 else 8.5)
     table_w = sum(widths)
-    header = _row_height(columns, widths)
-    heights = [_row_height(row, widths) for row in rows]
+    header, heights = _row_height(columns, widths, size), [_row_height(row, widths, size) for row in rows]
     caption = block.get('title') or ''
-    slides, start, part = [], 0, 0
+    slides, start = [], 0
     while True:
-        elements = _heading(f'{name} slide {part + 1}', page, title if part == 0 and first_slide else f'{title} (continued)')
-        y = TOP
-        right = LEFT + table_w + 0.4
-        if part == 0 and intro:
-            if table_w <= 7.6 and CONTENT_W - table_w - 0.4 >= 3.4:
-                elements.append(_body(name, (right, TOP, LEFT + CONTENT_W - right, BOTTOM - TOP), intro, (13, 12, 11)))
-            else:
-                height = min(1.4, _text_height(intro, CONTENT_W, 12))
-                elements.append(_body(name, (LEFT, TOP, CONTENT_W, height), intro, (12, 11)))
-                y = TOP + height + 0.15
+        elements, y = [], QA_TOP
         if caption:
             elements.append(_box(f'{name} table title', 'text', (LEFT, y, table_w, 0.36),
-                                 text=caption if part == 0 else f'{caption} (continued)', size=12, bold=True, color='text'))
+                                 text=caption if not slides else f'{caption} (continued)', size=12, bold=True, color='text'))
             y += 0.4
-        room, used, end = BOTTOM - y, header, start
-        while end < len(rows) and (end == start or used + heights[end] <= room):
+        used, end = header, start
+        while end < len(rows) and (end == start or used + heights[end] <= BOTTOM - y):
             used += heights[end]
             end += 1
-        elements.append(_box(f'{name} table', 'table', (LEFT, y, table_w, used), columns=columns, rows=rows[start:end],
-                             widths=widths, heights=[header] + heights[start:end]))
+        elements.append(_box(f'{name} table {len(slides) + 1}', 'table', (LEFT, y, table_w, used), columns=columns, rows=rows[start:end],
+                             widths=widths, heights=[header] + heights[start:end], size=size))
         slides.append(elements)
         if end >= len(rows):
             return slides
-        start, part = end, part + 1
+        start = end
 
 
-def _table_size(block):
-    """(widths, header height, row heights, caption height) of a table block drawn at full content width."""
-    widths = _column_widths(block['columns'], block['rows'])
-    return (widths, _row_height(block['columns'], widths), [_row_height(row, widths) for row in block['rows']],
-            0.4 if block.get('title') else 0.0)
+# The appendix: the seller's answers run on in two columns, each interview section starting where the one
+# before it ends, so a long interview takes a few full slides instead of one half-empty slide per section.
+QA_COLUMN_GAP = 0.45
+QA_COLUMN_W = (CONTENT_W - QA_COLUMN_GAP) / 2
+QA_SIZES = (11.5, 11)  # question, answer: readable before compact (D91)
+QA_SECTION_SIZE, QA_SPACE = 13, 0.17
+QA_WHOLE = 0.7  # an answer this short is never split over two columns
+QA_TOP = 1.12  # under a one-line title
+APPENDIX_TITLES = re.compile(r'^Seller Interview\s*[—–-]\s*', re.I)
 
 
-def _qa_slides(name, page, title):
-    """The seller's questions and answers, in order, filling each slide; an answer too long for one slide continues
-    on the next. A table answer (table or chart) sits where it falls when it fits what is left of the slide, or else
-    starts the next slide; a table longer than a whole slide gets slides of its own, its header row repeated."""
-    width, q_size, a_size, gap = CONTENT_W, 12, 11, 0.14
-    slides, current, used = [], [], 0.0
-    intro = '\n\n'.join(p.strip() for p in (page.get('headline') or '', page.get('body') or '') if p.strip())
-    room = BOTTOM - TOP
+def _qa_entries(pages):
+    """[(page number, entry)] of the appendix pages in order: a heading per interview section, its question and answer
+    pairs, and its table answers. An entry is ('section', text), ('intro', text), ('pair', question, answer) or
+    ('table', block)."""
+    entries = []
+    for number, page in pages:
+        section = re.sub(r'\s*\(continued\)$', '', APPENDIX_TITLES.sub('', page.get('title') or '')).strip()
+        entries.append((number, ('section', section or 'Interview')))
+        intro = '\n\n'.join(p.strip() for p in (page.get('headline') or '', page.get('body') or '') if p.strip())
+        if intro:
+            entries.append((number, ('intro', intro)))
+        for block in page.get('blocks') or []:
+            if block['type'] == 'qa':  # the importer's tag ("DEMO DATA |") is no part of the seller's answer
+                entries += [(number, ('pair', i['question'], without_label(i['answer']))) for i in block['items']]
+            elif block['type'] == 'table':
+                entries.append((number, ('table', block)))
+            else:
+                lines = '\n'.join(block_lines(block))
+                if lines:
+                    entries.append((number, ('intro', lines)))
+    return entries
 
-    def flush():
+
+def _qa_entry_height(entry):
+    question, answer = QA_SIZES
+    if entry[0] == 'section':
+        return _text_height(entry[1], QA_COLUMN_W, QA_SECTION_SIZE) + QA_SPACE
+    if entry[0] == 'intro':
+        return _text_height(entry[1], QA_COLUMN_W, answer) + QA_SPACE
+    return (_line_count(entry[1], QA_COLUMN_W, question) * question + _line_count(entry[2], QA_COLUMN_W, answer) * answer) \
+        * measure.LEADING / 72 + QA_SPACE
+
+
+def _qa_columns(queue, column_h, first=None):
+    """The entries set in columns `column_h` inches high (the first column `first` high when given): [('text', [(page, entry, height)])
+    or ('slide', page, table)]."""
+    columns, current, used = [], [], 0.0
+
+    def limit():
+        return first if first is not None and not columns else column_h
+
+    def close():
         nonlocal current, used
         if current:
-            slides.append(('qa', current))
+            columns.append(('text', current))
         current, used = [], 0.0
 
-    def text(entry_text):
-        nonlocal used
-        height = _text_height(entry_text, width, a_size) + gap
-        current.append(('intro', entry_text, height))
-        used += height
-
-    if intro:
-        text(intro)
-    for block in page.get('blocks') or []:
-        if block['type'] == 'table':
-            widths, header, heights, caption = _table_size(block)
-            height = caption + header + sum(heights) + gap
-            if used + height > room:
-                flush()
-            if height <= room:
-                current.append(('table', block, height))
+    for index, (number, entry) in enumerate(queue):
+        if entry[0] == 'table':
+            block = entry[1]
+            widths = _column_widths(block['columns'], block['rows'], QA_COLUMN_W, QA_COLUMN_W)
+            heights = [_row_height(block['columns'], widths, 9.5)] + [_row_height(row, widths, 9.5) for row in block['rows']]
+            height = (0.3 if block.get('title') else 0) + sum(heights) + QA_SPACE + 0.05
+            if len(block['columns']) <= 4 and height <= limit():
+                if used + height > limit():
+                    close()
+                current.append((number, ('table', block, widths, heights), height))
                 used += height
-            else:
-                slides.append(('table', block))
+            else:  # a wide or long table gets slides of its own
+                close()
+                columns.append(('slide', number, block))
             continue
-        if block['type'] != 'qa':
-            lines = '\n'.join(block_lines(block))
-            if lines:
-                text(lines)
-            continue
-        for item in block['items']:
-            question, words = item['question'], item['answer'].split(' ')
+        height = _qa_entry_height(entry)
+        if entry[0] == 'section':
+            follows = next((e for _n, e in queue[index + 1:index + 2] if e[0] != 'table'), None)
+            least = height + (min(_qa_entry_height(follows), 0.7) if follows else 0)
+            if used + least > limit():  # a section heading never ends a column
+                close()
+        elif entry[0] == 'pair' and used + height > limit() and height <= QA_WHOLE:
+            close()  # a short answer stays whole
+        elif entry[0] == 'pair' and used + height > limit():
+            question, answer = entry[1], entry[2].split(' ')
             continued = False
-            while words:
-                q_height = _text_height(question + (' (continued)' if continued else ''), width, q_size)
-                if used + q_height + _text_height(' '.join(words[:12]), width, a_size) > room and current:
-                    flush()
-                take = len(words)
-                while take > 1 and used + q_height + _text_height(' '.join(words[:take]), width, a_size) > room:
-                    take = max(1, int(take * 0.8))
-                answer = ' '.join(words[:take])
-                height = q_height + _text_height(answer, width, a_size) + gap
-                current.append(('pair', question + (' (continued)' if continued else ''), answer, height))
-                used += height
-                words, continued = words[take:], True
-                if words:
-                    flush()
-    flush()
-    out = []
-    for kind, content in slides:
-        heading = title if not out else f'{title} (continued)'
-        part = f'{name} part {len(out) + 1}'
-        if kind == 'table':
-            out += _table_slides(part, page, heading, content, '', True)
+            while answer:
+                head = question + (' (continued)' if continued else '')
+                low, high = 1, len(answer)  # the most words that fit what is left of the column
+                while low < high:
+                    middle = (low + high + 1) // 2
+                    if used + _qa_entry_height(('pair', head, ' '.join(answer[:middle]))) <= limit():
+                        low = middle
+                    else:
+                        high = middle - 1
+                take = low
+                if 0 < len(answer) - take < 12:  # never a few words alone at the top of the next column
+                    take = max(1, len(answer) - 12)
+                part = ('pair', head, ' '.join(answer[:take]))
+                if current and (take < min(12, len(answer)) or used + _qa_entry_height(part) > limit()):
+                    # too little room for a useful part: next column
+                    close()
+                    continue
+                size = _qa_entry_height(part)
+                current.append((number, part, size))
+                used += size
+                answer, continued = answer[take:], True
+                if answer:
+                    close()
             continue
-        elements = _heading(part, page, heading)
-        y, run = TOP, []
-        groups = []  # runs of question/answer text, and tables, top to bottom
-        for entry in content:
-            if entry[0] == 'table':
-                if run:
-                    groups.append(('text', run))
-                    run = []
-                groups.append(('table', entry))
-            else:
-                run.append(entry)
-        if run:
-            groups.append(('text', run))
-        for index, (kind_, group) in enumerate(groups):
-            if kind_ == 'text':
-                last = index == len(groups) - 1
-                height = BOTTOM - y if last else sum(entry[-1] for entry in group)
-                body = '\n'.join(e[1] if e[0] == 'intro' else f'{e[1]}\n{e[2]}' for e in group)
-                label = f'{part} answers' + (f' {index + 1}' if index else '')
-                elements.append(_box(label, 'qa', (LEFT, y, width, height), text=body,
-                                     entries=[e[:-1] for e in group], size=a_size))
-                y += height
-                continue
-            block, height = group[1], group[2]
-            widths, header, heights, caption = _table_size(block)
-            if caption:
-                elements.append(_box(f'{part} table {index + 1} title', 'text', (LEFT, y, sum(widths), 0.36),
-                                     text=block['title'], size=12, bold=True, color='text'))
-            elements.append(_box(f'{part} table {index + 1}', 'table', (LEFT, y + caption, sum(widths), header + sum(heights)),
-                                 columns=block['columns'], rows=block['rows'], widths=widths, heights=[header] + heights))
-            y += height
-        out.append(elements)
+        elif used + height > limit():
+            close()
+        current.append((number, entry, height))
+        used += height
+    close()
+    return columns
+
+
+def _even_room(queue):
+    """The lowest column height that needs no more slides than full columns do, so the columns of the whole appendix end level and the
+    last slide is as full as the others."""
+    full = BOTTOM - QA_TOP
+    columns = _qa_columns(queue, full)
+    if any(c[0] == 'slide' for c in columns):
+        return full
+    slides, best = (len(columns) + 1) // 2, full
+    room = full - 0.1
+    while room > 1.4 and (len(_qa_columns(queue, room)) + 1) // 2 <= slides:
+        best, room = room, room - 0.1
+    return best
+
+
+def _joined(parts):
+    """The entries of a slide's columns with each answer that ran over a column put back in one piece."""
+    out = []
+    for number, entry, _height in parts:
+        if out and entry[0] == 'pair' and out[-1][1][0] == 'pair' and entry[1] == f'{out[-1][1][1]} (continued)':
+            out[-1] = (out[-1][0], ('pair', out[-1][1][1], f'{out[-1][1][2]} {entry[2]}'))
+        else:
+            out.append((number, entry))
     return out
 
 
-def _point_grid(count, top):
-    """[(x, y, w, h)] of `count` point cards between `top` and BOTTOM: one row of up to three, 2 x 2 for four, three
-    to a row for five or six."""
-    columns = count if count <= 3 else 2 if count == 4 else 3
-    rows = math.ceil(count / columns)
-    width = (CONTENT_W - POINT_GAP * (columns - 1)) / columns
-    height = (BOTTOM - top - POINT_GAP * (rows - 1)) / rows
-    return [(LEFT + (i % columns) * (width + POINT_GAP), top + (i // columns) * (height + POINT_GAP), width, height)
-            for i in range(count)]
+def _level(columns, room):
+    """Two columns of text set again so they end as level as the answers allow: the left one is given the height that leaves the
+    right one ending closest to it."""
+    if any(kind != 'text' or any(e[0] == 'table' for _n, e, _h in parts) for kind, parts in columns):
+        return columns  # a table in a column keeps its place
+    queue = _joined([part for _kind, parts in columns for part in parts])
+    best, first = None, max(1.0, sum(h for _k, parts in columns for _n, _e, h in parts) / 2 - 0.6)
+    while first <= room + 0.001:
+        found = _qa_columns(queue, room, first)
+        if len(found) <= 2:
+            ends = [sum(h for _n, _e, h in parts) for _k, parts in found]
+            gap = abs(ends[0] - ends[-1]) if len(found) == 2 else ends[0]
+            if best is None or gap < best[0] - 0.001:
+                best = (gap, found)
+        first += 0.05
+    return best[1] if best else columns
 
 
-def _point_text_room(card):
-    """(width, height) of a card's supporting text: below the number and the title."""
-    return card[2] - 0.5, card[3] - 1.05
+def _qa_flow(pages):
+    """The appendix slides for consecutive question-and-answer pages: [{'elements', 'page', 'pages'}] where `pages` are the
+    numbers of the pages that start on the slide."""
+    queue = _qa_entries(pages)
+    columns = _qa_columns(queue, _even_room(queue))
+    slides, seen, current = [], set(), ['']
 
+    def add(elements, numbers, entries=()):
+        fresh = [n for n in dict.fromkeys(numbers) if n not in seen]
+        seen.update(fresh)
+        sections = [] if entries and entries[0][0] == 'section' else [current[0]]  # the section a slide opens in, then those it starts
+        for entry in entries:
+            if entry[0] == 'section':
+                sections.append(entry[1])
+                current[0] = entry[1]
+        slides.append({'elements': elements, 'page': (fresh or list(numbers))[0], 'pages': fresh, 'sections': [s for s in dict.fromkeys(sections) if s]})
 
-def points_room(headline, count):
-    """(width, height) of each point's supporting text on a page of `count` points under `headline`; the writer checks
-    every point against it."""
-    top = TOP + (_text_height(headline, CONTENT_W, HEADLINE_SIZE) + HEADLINE_GAP if headline else 0)
-    return _point_text_room(_point_grid(max(1, min(count, MAX_POINTS)), top)[-1])
-
-
-def _points(name, page, headline):
-    """Elements of a numbered points page: the headline, then one card per point (number, title, supporting text)."""
-    points = [p for p in page.get('points') or [] if (p.get('title') or '').strip()][:MAX_POINTS]
-    elements, problems = [], []
-    top = TOP
-    if headline:
-        height = _text_height(headline, CONTENT_W, HEADLINE_SIZE)
-        elements.append(_box(f'{name} headline', 'text', (LEFT, TOP, CONTENT_W, height), text=headline, size=HEADLINE_SIZE,
-                             bold=True, color='heading'))
-        top = TOP + height + HEADLINE_GAP
-    for index, (card, point) in enumerate(zip(_point_grid(len(points), top), points), start=1):
-        width, height = _point_text_room(card)
-        text = (point.get('text') or '').strip()
-        size = _fit_size(text, width, height, POINT_TEXT_SIZES)
-        if text and not fits(text, width, height, POINT_TEXT_SIZES[-1]):
-            problems.append(f'{name} point {index}: potential text overflow at {size} pt — shorten the point')
-        elements.append(_box(f'{name} point {index}', 'point', card, number=f'{index:02d}', title=point['title'].strip(),
-                             body=text, size=size, text='\n'.join(p for p in (f'{index:02d}', point['title'].strip(), text) if p)))
-    return elements, problems
-
-
-def _snapshot(name, rows):
-    """The company snapshot's caption and table beside the body, as many rows as fit."""
-    rows = [[str(a), str(b)] for a, b in rows if str(a).strip() and str(b).strip()][:MAX_SNAPSHOT]
-    widths = list(SNAPSHOT_WIDTHS)
-    header = _row_height(['Company Snapshot', ''], widths)
-    heights, used = [], header
-    for row in rows:
-        height = _row_height(row, widths)
-        if TOP + 0.05 + used + height > BOTTOM:
-            break
-        heights.append(height)
-        used += height
-    rows = rows[:len(heights)]
-    return [_box(f'{name} snapshot', 'table', (SNAPSHOT_X, TOP + 0.05, SNAPSHOT_W, used), columns=['Company Snapshot', ''],
-                 rows=rows, widths=widths, heights=[header] + heights, snapshot=True)]
-
-
-def _tiles(name, items, y):
-    rows = 1 if len(items) <= 5 else 2
-    per_row = math.ceil(len(items) / rows)
-    height = 1.3 if rows == 1 else 1.1
-    width = (CONTENT_W - 0.2 * (per_row - 1)) / per_row
-    tiles = []
-    for index, item in enumerate(items):
-        row, column = divmod(index, per_row)
-        text = '\n'.join(p for p in (item['value'], item['label'], item.get('note') or '') if p)
-        tiles.append(_box(f'{name} tile {index + 1}', 'tile', (LEFT + column * (width + 0.2), y + row * (height + 0.2), width, height),
-                          text=text, item=item))
-    return tiles, y + rows * height + (rows - 1) * 0.2
-
-
-def _page_slides(number, page, pictured):
-    """[(elements, problems)] for one page: its main slide, then a slide per further table or chart."""
-    name = f'page {number}'
-    title = page.get('title', '')
-    blocks = page.get('blocks') or []
-    layout = _layout(page)
-    problems = []
-    if pictured and layout not in PICTURE_LAYOUTS:
-        problems.append(f'image not placed: this page shows {"key figures" if layout == "kpis" else "a " + layout}; '
-                        'put pictures on a text page or the cover')
-    if layout == 'divider':
-        return [([_box(f'{name} section name', 'text', (0.8, 2.9, 11.7, 1.3), text=title, size=40, heading=True, bold=True,
-                       color='white')] + ([_box(f'{name} note', 'text', (0.8, 4.3, 11.7, 1.2), text=page['body'], size=16,
-                                                color='white')] if (page.get('body') or '').strip() else []),
-                 problems, 'divider')]
-    if layout == 'qa':
-        return [(elements, problems if i == 0 else [], 'content') for i, elements in enumerate(_qa_slides(name, page, title))]
-    first = {kind: next((i for i, b in enumerate(blocks) if b['type'] == kind), None) for kind in ('kpis', 'table', 'chart')}
-    used = set()
-    if layout == 'kpis':
-        used |= {first['kpis']} | ({first['chart']} if first['chart'] is not None else set())
-    elif layout in ('table', 'chart'):
-        used.add(first[layout])
-    extra = [b for i, b in enumerate(blocks) if i not in used and b['type'] not in ('table', 'chart')]
-    headline = (page.get('headline') or '').strip()
-    lead = [headline] if layout != 'text' else []  # a text page draws its headline on its own; elsewhere it leads the text
-    text = '\n\n'.join(p for p in lead + [page.get('body') or ''] + ['\n'.join(block_lines(b)) for b in extra] if p.strip())
-    slides = []
-    if layout == 'kpis':
-        elements = _heading(name, page, title)
-        tiles, below = _tiles(name, blocks[first['kpis']]['items'], TOP)
-        elements += tiles
-        below += 0.3
-        if first['chart'] is not None:
-            elements.append(_box(f'{name} chart', 'chart', (LEFT, below, 7.7 if text else CONTENT_W, BOTTOM - below),
-                                 block=blocks[first['chart']]))
-            if text:
-                elements.append(_body(name, (8.6, below, 4.1, BOTTOM - below), text, (13, 12, 11)))
-        elif text:
-            elements.append(_body(name, (LEFT, below, CONTENT_W, BOTTOM - below), text))
-        slides.append((elements, problems, 'content'))
-    elif layout == 'table':
-        slides += [(elements, problems if i == 0 else [], 'content')
-                   for i, elements in enumerate(_table_slides(name, page, title, blocks[first['table']], text, True))]
-    elif layout == 'chart':
-        elements = _heading(name, page, title)
-        width = 8.0 if text else CONTENT_W
-        elements.append(_box(f'{name} chart', 'chart', (LEFT, TOP, width, BOTTOM - TOP), block=blocks[first['chart']]))
-        if text:
-            elements.append(_body(name, (9.0, TOP, 3.7, BOTTOM - TOP), text, (13, 12, 11)))
-        slides.append((elements, problems, 'content'))
-    elif page.get('points'):
-        elements = _heading(name, page, title)
-        cards, point_problems = _points(name, page, headline)
-        if pictured:
-            problems.append('image not placed: this page shows numbered points; put pictures on a text page or the cover')
-        slides.append((elements + cards, problems + point_problems, 'content'))
-    else:
-        elements = _heading(name, page, title)
-        snapshot = page.get('snapshot') or []
-        if snapshot and pictured:
-            problems.append('image not placed: this page shows the company snapshot; put pictures on a text page or the cover')
-            pictured = False
-        body_w, room = body_room(headline, pictured, bool(snapshot))
-        top = BOTTOM - room
-        if headline:
-            elements.append(_box(f'{name} headline', 'text', (LEFT, TOP, body_w, top - HEADLINE_GAP - TOP), text=headline,
-                                 size=HEADLINE_SIZE, bold=True, color='heading'))
-        elements.append(_body(name, (LEFT, top, body_w, room), text))
-        if snapshot:
-            elements += _snapshot(name, snapshot)
-        if pictured:
-            elements.append({'name': f'{name} picture', 'role': 'picture', **PAGE_PICTURE})
-        slides.append((elements, problems, 'content'))
-    for index, block in enumerate(blocks):
-        if index in used:
+    queue_columns = list(columns)
+    while queue_columns:
+        column = queue_columns.pop(0)
+        part = f'appendix part {len(slides) + 1}'
+        if column[0] == 'slide':
+            for elements in _table_slides(part, column[2]):
+                add(elements, [column[1]], [('section', current[0])])
             continue
-        if block['type'] == 'table':
-            slides += [(elements, [], 'content') for elements in
-                       _table_slides(f'{name} table {index + 1}', page, title, block, '', False)]
-        elif block['type'] == 'chart':
-            elements = _heading(f'{name} chart {index + 1}', page, f'{title} (continued)')
-            elements.append(_box(f'{name} chart {index + 1}', 'chart', (LEFT, TOP, CONTENT_W, BOTTOM - TOP), block=block))
-            slides.append((elements, [], 'content'))
+        pair = [column] + ([queue_columns.pop(0)] if queue_columns and queue_columns[0][0] == 'text' else [])
+        pair = _level(pair, BOTTOM - QA_TOP)
+        elements, numbers = [], []
+        for side, (_kind, entries) in enumerate(pair):
+            x, y, run = LEFT + side * (QA_COLUMN_W + QA_COLUMN_GAP), QA_TOP, []
+            numbers += [n for n, _e, _h in entries]
+
+            def text_box(run, y):
+                height = sum(h for _e, h in run)
+                body = '\n'.join('\n'.join(e[1:]) for e, _h in run)
+                elements.append(_box(f'{part} answers {side + 1}.{len(elements)}', 'qa', (x, y, QA_COLUMN_W, height), text=body,
+                                     entries=[e for e, _h in run], size=QA_SIZES[1], sizes=QA_SIZES))
+                return y + height
+
+            for _n, entry, height in entries:
+                if entry[0] != 'table':
+                    run.append((entry, height))
+                    continue
+                if run:
+                    y, run = text_box(run, y), []
+                _t, block, widths, heights = entry
+                if block.get('title'):
+                    elements.append(_box(f'{part} table title {side + 1}.{len(elements)}', 'text', (x, y, QA_COLUMN_W, 0.28),
+                                         text=block['title'], size=10, bold=True, color='heading'))
+                    y += 0.3
+                elements.append(_box(f'{part} table {side + 1}.{len(elements)}', 'table', (x, y, QA_COLUMN_W, sum(heights)),
+                                     columns=block['columns'], rows=block['rows'], widths=widths, heights=heights, size=9.5))
+                y += sum(heights) + QA_SPACE + 0.05
+            if run:
+                text_box(run, y)
+        add(elements, numbers, [e for _k, parts in pair for _n, e, _h in parts])
     return slides
 
 
-def _cover(deal, brand, pictured):
-    text_w = COVER_PANEL_W - 1.4 if pictured else 11.7
-    elements = []
-    if brand.get('logo'):
-        w, h = _fit_picture(brand['logoSize'], 2.8, 0.9)
-        elements.append(_box('cover logo', 'logo', (0.8, 0.6, w + 0.36, h + 0.3), card=True, inner=(w, h)))
-    name = deal.company_name
-    size = 40 if len(name) <= 28 else 34 if len(name) <= 44 else 28
-    if pictured:
-        size = min(size, 34)
-    # Beside a picture the column is narrow: the subtitle is smaller and may take two lines.
-    title_h, subtitle_h, subtitle_size = (2.0, 0.8, 18) if pictured else (1.6, 0.6, 20)
-    subtitle_y = 2.4 + title_h
-    elements += [
-        _box('cover title', 'text', (0.8, 2.3, text_w, title_h), text=name, size=size, heading=True, bold=True, color='white',
-             caps=True),
-        _box('cover subtitle', 'text', (0.8, subtitle_y, text_w, subtitle_h), text='Confidential Information Memorandum',
-             size=subtitle_size, color='accent'),
-        _box('cover presenter', 'text', (0.8, subtitle_y + subtitle_h + 0.1, text_w, 0.8),
-             text=f'Presented by {deal.organization.name}\n{date.today():%B %Y}', size=14, color='white'),
-    ]
-    return {'kind': 'cover', 'page': None, 'picture': COVER_PICTURE if pictured else None, 'elements': elements}
+# ---- composed pages (renderer c1, D85) ---------------------------------------------------------------
+# A page with a template is drawn from its modules (collateral.modules) like the reference OMs: the title with a lede
+# under it, then cards, figure tiles, steps, a table, a sidebar or a photo, and a takeaway bar at the foot.
 
 
-def plan_pages(deal, pages, cover_image=False, page_images=(), brand=None):
-    """Return the slide plan: one dict per slide ({kind, page, elements, ...}) with positioned elements (inches)."""
-    brand = brand if brand is not None else {'notice': '', 'about': '', 'logo': None, 'name': deal.organization.name}
-    sections = list(dict.fromkeys(p['section'] for p in pages if p.get('section')))
-    sectioned = len(sections) >= 2
-    plan = [_cover(deal, brand, cover_image)]
-    if brand.get('notice'):
-        rect = (LEFT, TOP, CONTENT_W, BOTTOM - TOP)
-        plan.append({'kind': 'notice', 'page': None, 'elements': _heading('notice', None, 'Important Notice') +
-                     [_body('notice', rect, brand['notice'], (12, 11, 10))]})
-    contents = None
-    if sectioned:
-        contents = {'kind': 'contents', 'page': None, 'elements': _heading('contents', None, 'Contents'), 'entries': []}
-        plan.append(contents)
-    about = None
-    if brand.get('about'):
-        about = {'kind': 'about', 'page': None, 'elements': _heading('about', None, f"About {brand.get('name') or ''}".strip()) +
-                 [_body('about', (LEFT, TOP, CONTENT_W, BOTTOM - TOP), brand['about'])]}
-    current = None
-    for number, page in enumerate(pages, start=1):
-        section = page.get('section')
-        if about and section == APPENDIX:
-            plan.append(about)
-            if contents is not None:
-                contents['entries'].append((about['elements'][-2]['text'], len(plan)))
-            about = None
-        if sectioned and section and section != current:
-            current = section
-            index = sections.index(section) + 1
-            plan.append({'kind': 'divider', 'page': None, 'section': section, 'elements': [
-                _box(f'divider {index} number', 'text', (0.8, 2.3, 11.7, 0.7), text=f'{index:02d}', size=28, heading=True,
-                     color='accent'),
-                _box(f'divider {index} name', 'text', (0.8, 3.0, 11.7, 1.3), text=section, size=40, heading=True, bold=True,
-                     color='white', caps=True)]})
-            if contents is not None:
-                contents['entries'].append((section, len(plan)))
-        empty = not (page.get('body') or '').strip() and not page.get('blocks') and not page.get('points')
-        for index, (elements, problems, kind) in enumerate(_page_slides(number, page, number in page_images)):
-            plan.append({'kind': kind, 'page': number, 'elements': elements, 'problems': problems,
-                         'empty': empty and index == 0})
-    if about:
-        plan.append(about)
-        if contents is not None:
-            contents['entries'].append((about['elements'][-2]['text'], len(plan)))
-    if contents is not None:
-        names = '\n'.join(f'{n:02d}    {label}' for n, (label, _) in enumerate(contents['entries'], start=1))
-        numbers = '\n'.join(str(slide) for _, slide in contents['entries'])
-        height = min(BOTTOM - TOP, len(contents['entries']) * 0.42 + 0.2)
-        contents['elements'] += [_box('contents sections', 'text', (LEFT, TOP + 0.2, 9.4, height), text=names, size=18,
-                                      color='text', spacing=1.5),
-                                 _box('contents slides', 'text', (10.4, TOP + 0.2, 2.3, height), text=numbers, size=18,
-                                      color='muted', align='right', spacing=1.5)]
-    logo = bool(brand.get('logo'))
-    notes = {number: str(page.get('sources_note') or '').strip() for number, page in enumerate(pages, start=1)}
-    for index, slide in enumerate(plan):
-        if slide['kind'] in ('cover', 'divider'):
-            continue
-        note = notes.get(slide.get('page')) or ''
-        footer_w = 10.7 if logo else CONTENT_W
-        if note:
-            note_w = footer_w - 4.6
-            note = note if fits(note, note_w, FOOTER_H, 9) else note[:_per_line(note_w, 9) - 1].rsplit(';', 1)[0] + ' …'
-            slide['elements'].append(_box(f'slide {index + 1} sources', 'text', (LEFT + 4.6, FOOTER_Y, note_w, FOOTER_H),
-                                          text=note, size=9, color='muted', align='right'))
-            footer_w = 4.4
-        slide['elements'].append(_box(f'slide {index + 1} footer', 'text', (LEFT, FOOTER_Y, footer_w, FOOTER_H),
-                                      text=f'{deal.company_name} · Confidential · {index + 1}', size=10, color='muted'))
-        if logo:
-            w, h = _fit_picture(brand['logoSize'], FOOTER_LOGO[2], FOOTER_LOGO[3])
-            slide['elements'].append(_box(f'slide {index + 1} logo', 'logo', (FOOTER_LOGO[0] + FOOTER_LOGO[2] - w, FOOTER_LOGO[1], w, h)))
-    return plan
+def _contact_rows(deal, brand):
+    """The contact table's rows: the deal's broker, then the brand's own contact details."""
+    contact, broker = brand.get('contact') or {}, getattr(deal, 'broker', None)
+    rows = []
+    name = contact.get('name') or getattr(broker, 'full_name', '')
+    if name:
+        rows.append(['Contact', name + (f", {contact['title']}" if contact.get('title') else '')])
+    for label, value in (('Email', contact.get('email') or getattr(broker, 'email', '')),
+                         ('Phone', contact.get('phone') or getattr(broker, 'phone', '')), ('Website', contact.get('website')),
+                         ('Address', contact.get('address')), ('Reference', getattr(deal, 'code_name', '') or getattr(deal, 'code', ''))):
+        if value:
+            rows.append([label, str(value)])
+    return rows
 
 
 def layout_findings(plan):
-    """[(page_number or None, message)] from the deterministic geometry and text-fit checks."""
-    findings = []
-    for slide in plan:
-        page = slide.get('page')
-        problems = validate_slide(slide, width=WIDTH, height=HEIGHT)
-        findings += [(page, p) for p in problems]
-        for element in slide['elements']:
-            if element.get('size') and element.get('text') and element['role'] in ('text', 'qa'):
-                flagged = any(p.startswith(f"{element['name']}: potential text overflow") for p in problems)
-                spacing = element.get('spacing', 1.2)
-                if not flagged and _text_height(element['text'], element['w'], element['size'], spacing) > element['h'] + 0.05:
-                    findings.append((page, f"{element['name']}: potential text overflow at {element['size']} pt — shorten "
-                                           'the text or split the page'))
-        if slide.get('empty'):
-            findings.append((page, 'page has no content'))
-        findings += [(page, p) for p in slide.get('problems') or []]
-    return findings
+    """[(page_number or None, message)] of what the plan itself shows to be wrong: text or rows that do not fit, texts over each
+    other, soft pictures, pages without content."""
+    from .deck import findings
+
+    return [(slide.get('page'), p) for slide in plan for p in findings(slide) + (['page has no content'] if slide.get('empty') else [])]
 
 
 def slide_map(plan):
     """{page number: index of its first slide} (slide 0 is the cover)."""
     first = {}
     for index, spec in enumerate(plan):
-        if spec.get('page') and spec['page'] not in first:
-            first[spec['page']] = index
+        for page in spec.get('pages') or ([spec['page']] if spec.get('page') else []):
+            first.setdefault(page, index)
     return first
 
 
@@ -733,21 +502,12 @@ def _colour(theme, name):
     return WHITE if name == 'white' else theme.get(name, name)
 
 
-def _see_through(shape, percent):
-    """Make a shape's solid fill `percent` opaque (an a:alpha on its colour)."""
-    from pptx.oxml.ns import qn
-    from lxml import etree
-
-    colour = shape.fill._xPr.find(qn('a:solidFill')).find(qn('a:srgbClr'))
-    etree.SubElement(colour, qn('a:alpha')).set('val', str(int(percent * 1000)))
-
-
-def _rect(slide, x, y, w, h, fill, shape=MSO_SHAPE.RECTANGLE):
-    box = slide.shapes.add_shape(shape, Inches(x), Inches(y), Inches(w), Inches(h))
-    box.fill.solid()
-    box.fill.fore_color.rgb = _rgb(fill)
-    box.line.fill.background()
-    return box
+def _flat(shape):
+    """A shape without the theme's effects: no drop shadow, as in the reference OMs."""
+    style = shape._element.find('{http://schemas.openxmlformats.org/presentationml/2006/main}style')
+    if style is not None:
+        shape._element.remove(style)
+    return shape
 
 
 def _run(paragraph, text, size, colour, font, bold=False, caps=False):
@@ -767,6 +527,7 @@ def _textbox(slide, element, theme):
     frame = box.text_frame
     frame.word_wrap = True
     frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.margin_left = frame.margin_right = 0  # text starts on the same edge as the rules, tables and panels
     font = theme['headingFont'] if element.get('heading') else theme['font']
     for index, line in enumerate(str(element['text']).split('\n')):
         paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
@@ -782,63 +543,25 @@ def _textbox(slide, element, theme):
 
 
 def _qa(slide, element, theme):
-    box = slide.shapes.add_textbox(Inches(element['x']), Inches(element['y']), Inches(element['w']), Inches(element['h']))
-    frame = box.text_frame
-    frame.word_wrap = True
-    frame.auto_size = MSO_AUTO_SIZE.NONE
+    question_size, answer_size = element.get('sizes') or (12, 11)
+    frame = _frame(slide, element['x'], element['y'], element['w'], element['h'], (0.0, 0.05, 0.02, 0.02))
     first = True
     for entry in element['entries']:
-        parts = [(entry[1], 11, 'text', False)] if entry[0] == 'intro' else [(entry[1], 12, 'heading', True),
-                                                                              (entry[2], 11, 'text', False)]
+        if entry[0] == 'section':
+            parts = [(entry[1], QA_SECTION_SIZE, 'accentText', True)]
+        elif entry[0] == 'intro':
+            parts = [(entry[1], answer_size, 'text', False)]
+        else:
+            parts = [(entry[1], question_size, 'heading', True), (entry[2], answer_size, 'text', False)]
         for index, (text, size, colour, bold) in enumerate(parts):
             paragraph = frame.paragraphs[0] if first else frame.add_paragraph()
             first = False
             if index == len(parts) - 1:
-                paragraph.space_after = Pt(8)
+                paragraph.space_after = Pt(round(QA_SPACE * 72))  # the space the layout counted, so the columns end where it planned
             _run(paragraph, text, size, theme[colour], theme['font'], bold)
 
 
-def _tile(slide, element, theme):
-    item = element['item']
-    tile = _rect(slide, element['x'], element['y'], element['w'], element['h'], theme['panel'], MSO_SHAPE.ROUNDED_RECTANGLE)
-    tile.adjustments[0] = 0.08
-    _rect(slide, element['x'], element['y'] + 0.18, 0.06, element['h'] - 0.36, theme['accent'])
-    frame = tile.text_frame
-    frame.word_wrap = True
-    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-    frame.margin_left, frame.margin_right = Inches(0.25), Inches(0.12)
-    value_size = max(16, min(30, int((element['w'] - 0.4) * 72 / (0.56 * max(len(item['value']), 1)))))
-    lines = [(item['value'], value_size, theme['heading'], True, theme['headingFont']),
-             (item['label'], 12, theme['text'], True, theme['font'])]
-    if item.get('note'):
-        lines.append((item['note'], 10, theme['muted'], False, theme['font']))
-    for index, (text, size, colour, bold, font) in enumerate(lines):
-        paragraph = frame.paragraphs[0] if index == 0 else frame.add_paragraph()
-        paragraph.alignment = PP_ALIGN.LEFT
-        _run(paragraph, text, size, colour, font, bold)
-
-
-def _point(slide, element, theme):
-    """A numbered point card: a panel with an accent rule on top, the number, the title and the supporting text."""
-    x, y, w, h = element['x'], element['y'], element['w'], element['h']
-    _rect(slide, x, y, w, h, theme['panel'])
-    _rect(slide, x, y, w, 0.05, theme['accent'])
-    box = slide.shapes.add_textbox(Inches(x + 0.25), Inches(y + 0.18), Inches(w - 0.5), Inches(h - 0.3))
-    frame = box.text_frame
-    frame.word_wrap = True
-    frame.auto_size = MSO_AUTO_SIZE.NONE
-    _run(frame.paragraphs[0], element['number'], 22, theme['accent'], theme['headingFont'], True)
-    title = frame.add_paragraph()
-    title.space_before = Pt(2)
-    _run(title, element['title'], 15, theme['heading'], theme['headingFont'], True)
-    if element.get('body'):
-        body = frame.add_paragraph()
-        body.space_before = Pt(6)
-        body.alignment = PP_ALIGN.JUSTIFY
-        _run(body, element['body'], element['size'], theme['text'], theme['font'])
-
-
-def _cell(cell, text, theme, fill, colour, bold=False, right=False):
+def _cell(cell, text, theme, fill, colour, bold=False, right=False, size=11, header=False):
     cell.fill.solid()
     cell.fill.fore_color.rgb = _rgb(fill)
     cell.margin_left = cell.margin_right = Inches(0.08)
@@ -848,23 +571,23 @@ def _cell(cell, text, theme, fill, colour, bold=False, right=False):
     frame.word_wrap = True
     paragraph = frame.paragraphs[0]
     paragraph.alignment = PP_ALIGN.RIGHT if right else PP_ALIGN.LEFT
-    _run(paragraph, text, 11, colour, theme['font'], bold)
-    _rules(cell, theme['grid'])
+    _run(paragraph, text, size, colour, theme['font'], bold)
+    _rules(cell, theme['heading'] if header else theme['grid'], 19050 if header else 9525)
 
 
-def _rules(cell, colour):
-    """Investment-bank table lines: a hairline under each row, no vertical lines."""
+def _rules(cell, colour, weight=9525, top=None):
+    """Investment-bank table lines: a hairline under each row, no vertical lines; `top` is the colour of a heading's line
+    drawn above the cell instead of under the heading."""
     from lxml import etree
-    from pptx.oxml.ns import qn
 
     properties = cell._tc.get_or_add_tcPr()
     for side in ('a:lnL', 'a:lnR', 'a:lnT', 'a:lnB'):
         for old in properties.findall(qn(side)):
             properties.remove(old)
-    for side, show in (('a:lnL', False), ('a:lnR', False), ('a:lnT', False), ('a:lnB', True)):
-        line = etree.SubElement(properties, qn(side), w=str(9525 if show else 0))
+    for side, show, width in (('a:lnL', None, 0), ('a:lnR', None, 0), ('a:lnT', top, 19050), ('a:lnB', colour, weight)):
+        line = etree.SubElement(properties, qn(side), w=str(width if show else 0))
         if show:
-            etree.SubElement(etree.SubElement(line, qn('a:solidFill')), qn('a:srgbClr'), val=colour)
+            etree.SubElement(etree.SubElement(line, qn('a:solidFill')), qn('a:srgbClr'), val=show)
         else:
             etree.SubElement(line, qn('a:noFill'))
     # the line properties must come before the cell fill in a:tcPr
@@ -885,28 +608,40 @@ def _table(slide, element, theme):
         table.rows[index].height = Inches(height)
     numeric = [c > 0 and rows and sum(bool(NUMBER_CELL.match(r[c].strip())) for r in rows if r[c].strip()) * 2
                >= max(1, sum(1 for r in rows if r[c].strip())) for c in range(len(columns))]
+    if element.get('left'):  # a comparison reads across: its figures stay beside their words
+        numeric = [False] * len(columns)
     if element.get('snapshot'):
         table.cell(0, 0).merge(table.cell(0, len(columns) - 1))
     for c, name in enumerate(columns):
         if element.get('snapshot') and c:
             continue
-        _cell(table.cell(0, c), name, theme, theme['headerFill'], theme['headerText'], bold=True, right=numeric[c])
+        _cell(table.cell(0, c), name, theme, theme['background'], theme['heading'], bold=True, right=numeric[c],
+              size=element.get('size', 11), header=True)
     for r, row in enumerate(rows, start=1):
         for c, value in enumerate(row):
             label = element.get('snapshot') and c == 0
-            _cell(table.cell(r, c), value, theme, theme['background'] if r % 2 else theme['band'],
-                  theme['muted'] if label else theme['text'], bold=bool(label),
-                  right=not element.get('snapshot') and numeric[c] and bool(NUMBER_CELL.match(value.strip())))
+            fill = theme['background'] if r % 2 else theme['band']
+            if element.get('highlight') == c:  # the latest or projected period stands out
+                fill = _mix(fill, theme['accent'], 0.12)
+            _cell(table.cell(r, c), value, theme, fill, theme['muted'] if label else theme['text'],
+                  bold=bool(label) or bool(element.get('bold_last') and r == len(rows)) or (r - 1) in (element.get('bold_rows') or ()),
+                  right=not element.get('snapshot') and numeric[c] and bool(NUMBER_CELL.match(value.strip())),
+                  size=element.get('size', 11))
+            if element.get('snapshot') and r == 1:  # PowerPoint draws a merged heading's own line under its first column only
+                _rules(table.cell(r, c), theme['grid'], top=theme['heading'])
 
 
 def _number_format(block):
     values = [abs(v) for s in block['series'] for v in s['values'] if v is not None]
     top = max(values, default=0)
     if block.get('format') == 'percent':
-        return '0.0"%"'
+        return '0"%"' if all(float(v) == int(v) for v in values) else '0.0"%"'
     symbol = CURRENCY_SYMBOLS.get(block.get('currency') or 'USD', '') if block.get('format') == 'money' else ''
     prefix = f'"{symbol}"' if symbol else ''
     if top >= 1_000_000:
+        if any(0 < v < 999_500 for v in values):  # millions beside thousands: each in its own unit ($2.0M, $204K)
+            # (written without "<": python-pptx puts a number format into the chart's XML as it is)
+            return f'[>=999500]{prefix}#,##0.0,,"M";[>-999500]{prefix}#,##0,"K";-{prefix}#,##0.0,,"M"'
         return f'{prefix}#,##0.0,,"M"'
     if top >= 10_000 and symbol:
         return f'{prefix}#,##0,"K"'
@@ -914,173 +649,57 @@ def _number_format(block):
     return f'{prefix}#,##0' if whole else f'{prefix}#,##0.0#'
 
 
-def _series_colours(theme, count):
-    """Bar and line colours: one or two series in the brand's colours (accent, then a neutral that reads on the
-    background), more in the validated categorical palette."""
-    if count > 3:
-        return SERIES
-    if theme.get('dark'):
-        return (theme['accent'], 'A9B1BD', '6F7C8F') + SERIES[3:]
-    return (theme['primary'], theme['accent'], '8C96A8') + SERIES[3:]
+def _keep_colour_below_zero(series):
+    """Each formatted point keeps its colour when negative. PowerPoint otherwise draws it as an empty white box, whatever the
+    series says; the series and its points must agree, or LibreOffice draws the column upwards."""
+    from lxml import etree
+
+    series.invert_if_negative = False
+    for point in series._element.findall(qn('c:dPt')):
+        if point.find(qn('c:invertIfNegative')) is None:
+            flag = etree.Element(qn('c:invertIfNegative'), val='0')
+            point.insert(1, flag)  # right after c:idx, as the schema orders them
 
 
-def _pie(categories, values):
-    """(categories, values) of the positive slices, the smallest beyond MAX_SLICES folded into Other; None if none."""
-    slices = sorted([(c, v) for c, v in zip(categories, values) if v is not None and v > 0], key=lambda s: -s[1])
-    if not slices:
-        return None
-    if len(slices) > MAX_SLICES:
-        slices = slices[:MAX_SLICES - 1] + [('Other', sum(v for _, v in slices[MAX_SLICES - 1:]))]
-    return [c for c, _ in slices], [v for _, v in slices]
-
-
-def _chart(slide, element, theme):
-    block = element['block']
-    kind, categories, series = block['chartType'], block['categories'], block['series']
-    pie = _pie(categories, series[0]['values']) if kind == 'pie' else None
-    if kind == 'pie' and pie is None:
-        kind = 'bar'
-    data = CategoryChartData(number_format=_number_format(block))
-    if kind == 'pie':
-        data.categories = pie[0]
-        data.add_series(series[0]['name'], pie[1])
-        chart_type = XL_CHART_TYPE.PIE
-    else:
-        data.categories = categories
-        for entry in series:
-            data.add_series(entry['name'], entry['values'])
-        chart_type = XL_CHART_TYPE.COLUMN_CLUSTERED if kind == 'bar' else XL_CHART_TYPE.LINE_MARKERS
-    frame = slide.shapes.add_chart(chart_type, Inches(element['x']), Inches(element['y']), Inches(element['w']),
-                                   Inches(element['h']), data)
-    chart = frame.chart
-    chart.font.size = Pt(11)
-    chart.font.name = theme['font']
-    chart.font.color.rgb = _rgb(theme['muted'])
-    chart.has_title = bool(block.get('title'))
-    if chart.has_title:
-        chart.chart_title.text_frame.text = block['title']
-        for paragraph in chart.chart_title.text_frame.paragraphs:
-            for run in paragraph.runs:
-                run.font.size, run.font.bold = Pt(13), True
-                run.font.color.rgb = _rgb(theme['text'])
-    chart.has_legend = kind == 'pie' or len(series) > 1
-    if chart.has_legend:
-        chart.legend.position = XL_LEGEND_POSITION.RIGHT if kind == 'pie' else XL_LEGEND_POSITION.BOTTOM
-        chart.legend.include_in_layout = False
-        chart.legend.font.size = Pt(11)
-    plot = chart.plots[0]
-    if kind == 'pie':
-        for index, point in enumerate(plot.series[0].points):
-            point.format.fill.solid()
-            point.format.fill.fore_color.rgb = _rgb(SERIES[index % len(SERIES)])
-            point.format.line.color.rgb = _rgb(theme['background'])
-        plot.has_data_labels = True
-        labels = plot.data_labels
-        labels.number_format, labels.number_format_is_linked = '0%', False
-        labels.show_percentage, labels.show_value = True, False
-        labels.position = XL_LABEL_POSITION.OUTSIDE_END
-        labels.font.size = Pt(11)
-        return
-    value_axis = chart.value_axis
-    value_axis.has_major_gridlines = True
-    value_axis.major_gridlines.format.line.color.rgb = _rgb(theme['grid'])
-    value_axis.major_gridlines.format.line.width = Pt(0.75)
-    value_axis.format.line.fill.background()
-    value_axis.major_tick_mark = XL_TICK_MARK.NONE
-    value_axis.tick_labels.number_format = _number_format(block)
-    value_axis.tick_labels.number_format_is_linked = False
-    value_axis.tick_labels.font.size = Pt(10)
-    category_axis = chart.category_axis
-    category_axis.format.line.color.rgb = _rgb(theme['grid'] if theme.get('dark') else AXIS)
-    category_axis.major_tick_mark = XL_TICK_MARK.NONE
-    category_axis.tick_labels.font.size = Pt(11)
-    if kind == 'bar':
-        plot.gap_width = 80
-        plot.overlap = -8 if len(series) > 1 else 0
-    for index, entry in enumerate(plot.series):
-        colour = _rgb(_series_colours(theme, len(series))[index % len(SERIES)])
-        if kind == 'bar':
-            entry.format.fill.solid()
-            entry.format.fill.fore_color.rgb = colour
-            entry.invert_if_negative = False
-        else:
-            entry.format.line.color.rgb = colour
-            entry.format.line.width = Pt(2.25)
-            entry.smooth = False
-            if len(categories) <= MAX_MARKERS:
-                entry.marker.style, entry.marker.size = XL_MARKER_STYLE.CIRCLE, 7
-                entry.marker.format.fill.solid()
-                entry.marker.format.fill.fore_color.rgb = colour
-                entry.marker.format.line.color.rgb = _rgb(theme['background'])
-            else:
-                entry.marker.style = XL_MARKER_STYLE.NONE
-
-
-def _picture(slide, data, box):
-    slide.shapes.add_picture(io.BytesIO(data), Inches(box['x']), Inches(box['y']), Inches(box['w']), Inches(box['h']))
-
-
-def _logo(slide, element, brand):
-    if element.get('card'):
-        card = _rect(slide, element['x'], element['y'], element['w'], element['h'], WHITE, MSO_SHAPE.ROUNDED_RECTANGLE)
-        card.adjustments[0] = 0.1
-        w, h = element['inner']
-        _picture(slide, brand['logo'], {'x': element['x'] + (element['w'] - w) / 2, 'y': element['y'] + (element['h'] - h) / 2,
-                                        'w': w, 'h': h})
-    else:
-        _picture(slide, brand['logo'], element)
+def _frame(slide, x, y, w, h, margins=(0.18, 0.18, 0.1, 0.1), anchor=MSO_ANCHOR.TOP):
+    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    frame = box.text_frame
+    frame.word_wrap = True
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.vertical_anchor = anchor
+    frame.margin_left, frame.margin_right, frame.margin_top, frame.margin_bottom = (Inches(m) for m in margins)
+    return frame
 
 
 def build_pptx(deal, pages, images=None, theme=None, brand=None):
-    """Return (pptx bytes, slide plan). `images` = {'cover': jpeg bytes | None, 'pages': {n: jpeg bytes}},
-    already cropped to the slot's shape (collateral.images.prepare); `brand` from brand_for()."""
-    images = images or {'cover': None, 'pages': {}}
+    """Return (pptx bytes, slide plan). `images` = {'deck': the pictures of collateral.images.pictures_of}; `brand` from
+    brand_for()."""
     theme = theme or theme_for(deal.organization)
     if 'dark' not in theme:
         theme = finish_theme({**DEFAULT_THEME, **theme})
     brand = brand if brand is not None else brand_for(deal.organization)
-    plan = plan_pages(deal, pages, cover_image=bool(images.get('cover')), page_images=set(images.get('pages') or {}),
-                      brand=brand)
+    from .deck import picture_bytes, plan_deck
+    from .drawing import ROLES, draw, tokens
+
+    pictures = (images or {}).get('deck') or {}
+    plan = plan_deck(deal, pages, pictures, brand, theme)
+    colours, shown = tokens(theme), picture_bytes(pictures, brand)
     presentation = Presentation()
     presentation.slide_width, presentation.slide_height = Inches(WIDTH), Inches(HEIGHT)
     blank = presentation.slide_layouts[6]
+    appendix = {'text': _textbox, 'qa': _qa, 'table': _table}  # the seller's answers keep their own running columns
     for spec in plan:
         slide = presentation.slides.add_slide(blank)
         background = slide.background.fill
         background.solid()
-        if spec['kind'] in ('cover', 'divider'):
-            background.fore_color.rgb = _rgb(theme['primary'])
-            if spec.get('picture'):
-                _picture(slide, images['cover'], spec['picture'])
-                _see_through(_rect(slide, 0, 0, COVER_PANEL_W, HEIGHT, theme['primary']), COVER_PANEL_ALPHA)
-                _rect(slide, COVER_PANEL_W, 0, 0.06, HEIGHT, theme['accent'])
-            elif spec['kind'] == 'cover':
-                _rect(slide, 0.8, 1.95, 1.2, 0.05, theme['accent'])
-            if spec['kind'] == 'divider':
-                _rect(slide, 0.8, 4.4, 1.2, 0.05, theme['accent'])
-        else:
-            background.fore_color.rgb = _rgb(theme['background'])
-            title = next((e for e in spec['elements'] if e['name'].endswith(' title') and e['role'] == 'text'), None)
-            if title:
-                _rect(slide, LEFT, title['y'] + title['h'] + 0.02, 0.9, 0.045, theme['accent'])
+        background.fore_color.rgb = _rgb(theme['background'])
         for element in spec['elements']:
-            role = element['role']
-            if role == 'text':
-                _textbox(slide, element, theme)
-            elif role == 'qa':
-                _qa(slide, element, theme)
-            elif role == 'tile':
-                _tile(slide, element, theme)
-            elif role == 'point':
-                _point(slide, element, theme)
-            elif role == 'table':
-                _table(slide, element, theme)
-            elif role == 'chart':
-                _chart(slide, element, theme)
-            elif role == 'picture':
-                _picture(slide, images['pages'][spec['page']], element)
-            elif role == 'logo':
-                _logo(slide, element, brand)
+            if element['role'] in ROLES:
+                shape = draw(slide, element, colours, shown)
+                if shape is not None and hasattr(shape, 'name'):
+                    shape.name = element['name']
+            else:
+                appendix[element['role']](slide, element, theme)
     buffer = io.BytesIO()
     presentation.save(buffer)
     return buffer.getvalue(), plan

@@ -194,6 +194,34 @@ def clean_summary(text):
     return ' '.join(sentences)
 
 
+# A folder made from a call takes only the summary's section about the business as its description (D98): the rest
+# (why they met, figures, next steps) stays in the call's first-call material, which the interview suggestions read.
+_HEADING_RE = re.compile(r'^\s*#{1,6}\s*(.+?)\s*#*\s*$', re.M)
+_BUSINESS_RE = re.compile(r'\b(business|company|products?|services?|offerings?|operations|overview|background)\b', re.I)
+_NOT_BUSINESS_RE = re.compile(r'financ|sale|next step|action|purpose|takeaway|valuation|terms|pric|deal|summary', re.I)
+DESCRIPTION_LIMIT = 1500
+CALL_PLACEHOLDER = 'Created from the Fathom call "{title}".'
+
+
+def business_part(summary):
+    """The summary's first section about the business itself, as plain sentences ('' when it has none), cut at a
+    whole sentence within DESCRIPTION_LIMIT characters."""
+    text = str(summary or '').replace('\r', '')
+    headings = list(_HEADING_RE.finditer(text))
+    for at, heading in enumerate(headings):
+        title = heading.group(1).strip('*_ :')
+        if _BUSINESS_RE.search(title) and not _NOT_BUSINESS_RE.search(title):
+            body = text[heading.end():headings[at + 1].start() if at + 1 < len(headings) else len(text)]
+            kept = ''
+            for sentence in re.split(r'(?<=[.!?])\s+', clean_summary(body)):
+                if len(kept) + len(sentence) + 1 > DESCRIPTION_LIMIT:
+                    break
+                kept = f'{kept} {sentence}'.strip()
+            if kept:
+                return kept
+    return ''
+
+
 def _invitees(meeting):
     return [{'name': (i.get('name') or '')[:200], 'email': (i.get('email') or '').lower()[:254],
              'external': bool(i.get('is_external'))}
@@ -326,23 +354,38 @@ def _company(record):
     return re.sub(r'^(intro(duction)?|call|meeting)\s*[-:–]\s*', '', record.title, flags=re.I).strip()[:200] or record.title
 
 
-def create_deal_from(record):
-    """A new deal folder from a seller call (the broker's automatic-folder switch). None when it cannot be made."""
+CALL_WORDS = re.compile(r'\b(?:(?:first|intro(?:duction)?|discovery|initial|seller|owner|follow[- ]?up|valuation|'
+                        r'kick[- ]?off)\s+)*(?:call|meeting|chat)\d*\b', re.I)
+
+
+def company_from_title(title):
+    """The company a meeting title names (D95): "Oats Overnight First Call" -> "Oats Overnight". Words that only say
+    it is a call are left out; the broker corrects the rest on the deal."""
+    text = re.sub(r'^\s*(?:call|meeting|chat)\s+with\s+', '', title or '', flags=re.I)
+    text = ' '.join(CALL_WORDS.sub(' ', text).split()).strip(' -:–|,')
+    return text or (title or '').strip()
+
+
+def create_deal_from(record, seller=None, company=None):
+    """A new deal folder from a seller call (the broker's automatic-folder switch). None when it cannot be made.
+    `seller` and `company` come from a booking (D95): the broker named the seller, so no outside attendee is needed."""
     from api.views import deal_code
     from deals.permissions import usable_brands
     from interviews.prefill import schedule
     from interviews.services import generate_initial
     from operations.models import AuditEvent
 
-    people = sellers(record)
     brand = usable_brands(record.user).first()
-    if not people or brand is None or not one_company(people):
-        return None  # several outside companies (buyers, lenders, partners): the broker chooses on Meetings
-    seller = next((p for p in people if _domain(p['email'])), people[0])  # the attendee with a work address
-    summary = clean_summary(record.summary)
-    deal = Deal(organization=brand, broker=record.user, company_name=_company(record)[:200],
+    if seller is None:
+        people = sellers(record)
+        if not people or not one_company(people):
+            return None  # several outside companies (buyers, lenders, partners): the broker chooses on Meetings
+        seller = next((p for p in people if _domain(p['email'])), people[0])  # the attendee with a work address
+    if brand is None:
+        return None
+    deal = Deal(organization=brand, broker=record.user, company_name=(company or _company(record))[:200],
                 owner_name=(seller['name'] or seller['email'].split('@')[0])[:200], owner_email=seller['email'],
-                industry='Other', description=(summary[:1500] or f'Created from the Fathom call "{record.title}".'),
+                industry='Other', description=(business_part(record.summary) or CALL_PLACEHOLDER.format(title=record.title)),
                 website=_domain(seller['email']))
     for attempt in range(5):
         try:
@@ -367,16 +410,22 @@ def create_deal_from(record):
 
 def ingest(connection, meeting):
     """The call as a CallRecord, filed to its deal when it matches one. Returns (record, created)."""
+    from . import bookings
+
     try:
         recording = int(meeting.get('recording_id'))
     except (TypeError, ValueError):
         return None, False
     _learn_team(connection, meeting)
-    if not seller_side(_invitees(meeting), team_domains(connection.user, connection)):
-        return None, False  # a team meeting (colleagues only): no seller in it
+    started = _when(meeting.get('recording_start_time') or meeting.get('scheduled_start_time'))
+    key = bookings.meeting_key(meeting.get('meeting_url') or '')  # the Zoom/Meet/Teams link ('url' is Fathom's page)
+    if (not seller_side(_invitees(meeting), team_domains(connection.user, connection))
+            and bookings.booked_by_link(connection.user_id, started, key) is None):
+        _note_skipped(connection, meeting, recording, started)
+        return None, False  # a team meeting (colleagues only): no seller in it, and not a booked call
     record, created = CallRecord.objects.get_or_create(user=connection.user, recording_id=recording, defaults={
         'title': (meeting.get('title') or meeting.get('meeting_title') or 'Fathom call')[:300],
-        'started_at': _when(meeting.get('recording_start_time') or meeting.get('scheduled_start_time')),
+        'started_at': started,
         'ended_at': _when(meeting.get('recording_end_time') or meeting.get('scheduled_end_time')),
         'invitees': _invitees(meeting), 'summary': _summary(meeting) or None, 'transcript': _transcript(meeting) or None,
         'share_url': (meeting.get('share_url') or meeting.get('url') or '')[:1000] or None})
@@ -391,19 +440,60 @@ def ingest(connection, meeting):
             if record.deal_id:  # the copy filed on the deal gets the late summary or transcript too
                 _call_files(record, record.deal_id).update(text_content=call_text(record), updated_at=timezone.now())
         return record, False
-    from .bookings import match_call
-
-    booked = match_call(record)  # a call booked on the Meetings page: joined to it, filed to its deal (D71)
+    booked = bookings.match_call(record, key)  # a call booked on the Meetings page: joined to it, filed to its deal (D71)
     if record.deal_id:
         return record, True
     deal = match(record)
+    if deal is None and booked is not None:
+        # A booked prospect call (D95): the booked seller's deal, else a new folder when automatic folders are on.
+        deal = Deal.objects.filter(broker=record.user, owner_email__iexact=booked.attendee_email) \
+            .order_by('-updated_at').first()
+        if deal is None and connection.auto_create:
+            deal = create_deal_from(record, seller={'name': booked.attendee_name, 'email': booked.attendee_email},
+                                    company=company_from_title(booked.title))
+        if deal is None:
+            return record, True  # it stays on the Meetings page with its booking
     if deal is not None:
-        file_to(record, deal)
-    elif booked is not None:
-        pass  # a booked prospect call: it stays on the Meetings page with its booking
+        if not record.deal_id:
+            file_to(record, deal)
+        if booked is not None and booked.deal_id is None:
+            booked.deal = deal
+            booked.save(update_fields=['deal', 'updated_at'])
     elif connection.auto_create and one_company(sellers(record)):
         create_deal_from(record)
     return record, True
+
+
+SKIPPED = 'fathom.call_skipped'
+
+
+def _note_skipped(connection, meeting, recording, started):
+    """A recording with nobody but the broker on its calendar invitation (D95): not imported, since it names no
+    seller, but kept as a note for the Meetings page, which says why. Team meetings with colleagues are not noted."""
+    from operations.models import AuditEvent
+
+    recorder = meeting.get('recorded_by') if isinstance(meeting.get('recorded_by'), dict) else {}
+    own = {(connection.user.email or '').lower(), (recorder.get('email') or '').lower()} - {''}
+    if any(i['email'] not in own for i in _invitees(meeting)):
+        return
+    user = str(connection.user_id)
+    if AuditEvent.objects.filter(action=SKIPPED, object_id=str(recording), data__user=user).exists():
+        return
+    AuditEvent.objects.create(actor=None, action=SKIPPED, object_type='call', object_id=str(recording), data={
+        'user': user, 'title': (meeting.get('title') or meeting.get('meeting_title') or 'Fathom call')[:200],
+        'startedAt': started.isoformat() if started else None})
+
+
+def skipped_calls(user, days=14):
+    """The broker's recent recordings that were not imported (newest first), unless imported since."""
+    from operations.models import AuditEvent
+
+    events = AuditEvent.objects.filter(action=SKIPPED, data__user=str(user.id),
+                                       created_at__gte=timezone.now() - timedelta(days=days)).order_by('-created_at')[:20]
+    imported = {str(r) for r in CallRecord.objects.filter(user=user, recording_id__in=[
+        int(e.object_id) for e in events if e.object_id.isdigit()]).values_list('recording_id', flat=True)}
+    return [{'recordingId': e.object_id, 'title': e.data.get('title') or 'Fathom call', 'startedAt': e.data.get('startedAt')}
+            for e in events if e.object_id not in imported][:10]
 
 
 def sync(connection, since=None):

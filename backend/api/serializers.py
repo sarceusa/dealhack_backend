@@ -81,8 +81,8 @@ def serialize_file(stored):
         'mimeType': stored.mime_type,
         'size': stored.size_bytes,
         'createdAt': iso(stored.created_at),
-        **({'cimUse': stored.cim_use or '', 'source': stored.source_platform or '', 'license': stored.license_name or '',
-            'credit': stock_credit(stored)}
+        **({'focus': (stored.provenance or {}).get('focus') or 'center', 'cimUse': stored.cim_use or '', 'source': stored.source_platform or '', 'license': stored.license_name or '',
+            'credit': stock_credit(stored), 'foundOn': (stored.provenance or {}).get('page', '') if stored.source_platform == 'company_website' else ''}
            if stored.category == 'image' else {}),
         'uploadedBy': ('Seller' if stored.uploaded_by_seller else
                        (stored.uploaded_by.full_name or stored.uploaded_by.email) if stored.uploaded_by_id else 'System'),
@@ -167,13 +167,25 @@ def serialize_cim_page(page):
             'section': page.get('section', ''), 'layout': page.get('layout', ''), 'blocks': page.get('blocks') or [],
             'headline': page.get('headline', ''), 'researchItemIds': page.get('research_item_ids') or [],
             'points': page.get('points') or [], 'snapshot': page.get('snapshot') or [],
-            'sourcesNote': page.get('sources_note', ''),
+            'sourcesNote': page.get('sources_note', ''), 'template': page.get('template', ''), 'lede': page.get('lede', ''),
+            'numbered': bool(page.get('numbered')), 'estimates': bool(page.get('estimates')),
             'slide': page.get('slide'), 'renderFileId': page.get('render_file_id')}
+
+
+def cim_quality(cim):
+    """{sourcesFileId, reportFileId, costUsd, unsupported} of a version's internal files, or None before its review ends."""
+    from collateral.editor import job_for
+
+    found = ((job_for(cim).checkpoint or {}) if cim and job_for(cim) else {}).get('quality')
+    if not found:
+        return None
+    return {'sourcesFileId': found['files'].get('sources'), 'reportFileId': found['files'].get('report'),
+            'costUsd': found['meta'].get('aiCostUsd'), 'unsupported': (found['meta'].get('sources') or {}).get('no source found', 0)}
 
 
 def serialize_cim(deal, cim):
     from collateral import images as cim_images
-    from collateral.cim import CATEGORY_NAMES, SCOPES, render_state
+    from collateral.cim import CATEGORY_NAMES, SCOPES, financials_current, financials_state, render_state
     from collateral.editor import CATEGORY as EDITOR, editor_state, split_message
     from collateral.models import ReviewItem
     from collateral.writer import writer_state
@@ -192,13 +204,21 @@ def serialize_cim(deal, cim):
         'editor': editor_state(deal),  # the Principal Editor's review of the latest version
         'number': cim.number if cim else 0,
         'pages': [serialize_cim_page(p) for p in (cim.pages if cim else [])],
+        'slides': [{'fileId': s['file'], 'page': s.get('page'), 'kind': s.get('kind', ''), 'label': s.get('label', '')} for s in (cim.slides or [])] if cim else [],
         # Pages without keys were built before the page outline (B3): the page offers a rebuild from the inputs.
         'legacyFormat': bool(cim and cim.pages) and not any(isinstance(p, dict) and p.get('key') for p in cim.pages),
         'pptxFileId': str(cim.pptx_file_id) if cim and cim.pptx_file_id else None,
         'pdfFileId': str(cim.pdf_file_id) if cim and cim.pdf_file_id else None,
         'render': render_state(cim) if cim else {'status': 'none', 'error': ''},
+        'quality': cim_quality(cim),  # the source manifest, the quality report and what the version cost
+        'financialsCurrent': financials_current(deal, cim) if cim else None,  # False: "Update financial pages"
+        'financialsChange': financials_state(deal, cim) if cim else 'none',  # why: 'changed' figures, or a 'redraw' of the same ones
         # False when images were placed, changed or removed since this version was built ("Apply images").
         'imagesCurrent': ([list(i) for i in cim_images.signature(deal)] == [list(i) for i in (cim.images or [])]) if cim else True,
+        # {file id: why} of placed pictures this version does not show (D94).
+        'unshownPictures': cim_images.unshown_pictures(deal, cim) if cim else {},
+        # Placed pictures on a cover, logo or page changed since this version: not in the CIM as placed until applied (D97).
+        'pendingPictures': cim_images.pending_pictures(deal, cim) if cim else [],
         'categories': CATEGORY_NAMES,
         'scopes': [{'value': value, 'label': label} for value, label in SCOPES],
         'versions': [{'version': v.number, 'status': v.status, 'createdAt': iso(v.created_at),
@@ -214,6 +234,11 @@ def serialize_cim(deal, cim):
         'findings': [finding(f) for f in (ReviewItem.objects.filter(cim=cim, kind='finding').select_related('waived_by')
                                           .order_by('created_at') if cim else [])],
     }
+    # A version made, or a review finished, while this was being read: read it again. A reply that mixes two versions looks
+    # like nothing is running, and the page would stop asking for news.
+    newest = deal.cim_versions.order_by('-number').first()
+    if newest is not None and (cim is None or (newest.id, newest.updated_at) != (cim.id, cim.updated_at)):
+        return serialize_cim(deal, newest)
     return data
 
 
@@ -285,6 +310,7 @@ def serialize_deal(deal, detail=False):
         'askingPrice': money(deal.asking_price),
         'earnings': money(deal.reported_earnings),
         'openPrice': deal.price_type == 'open',
+        'isSynthetic': deal.is_synthetic,
         'stage': deal.stage,
         'brokerName': deal.broker.full_name or deal.broker.email,
         'brokerId': str(deal.broker_id),

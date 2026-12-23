@@ -6,19 +6,26 @@ anything here; the broker edits every page before approval.
 """
 import re
 
+from .facts import fact
+
 MAX_ANSWERS_PER_PAGE = 8
 MAX_ANSWER_CHARS = 600
 
 # (title, keywords matched against question prompts and section titles)
 REQUIRED = [
     ('Executive Summary', ()),
-    ('Business Overview', ('overview', 'history', 'founded', 'describe the business', 'age of business', 'original owner')),
+    ('Business Overview', ('overview', 'history', 'founded', 'describe the business', 'age of business', 'original owner',
+                           'moat', 'value proposition', 'shareholder', 'seasonality', 'make money', 'revenue model', 'what makes')),
     ('Products & Services', ('product', 'service', 'offer', 'sku', 'catalog')),
-    ('Customers & Market', ('customer', 'client', 'market', 'competitor', 'competition', 'demographic')),
-    ('Operations & Team', ('employee', 'staff', 'contractor', 'team', 'operation', 'hours', 'process', 'role')),
+    ('Customers & Market', ('customer', 'client', 'market', 'competitor', 'competition', 'demographic', 'average order value',
+                            'repeat order', 'churn', 'lifetime value', 'recurring revenue', 'subscription revenue', 'star rating',
+                            'patient', 'referral', 'retention')),
+    ('Operations & Team', ('employee', 'staff', 'contractor', 'team', 'operation', 'hours', 'process', 'role', 'primary tasks',
+                           'facilit')),
     ('Financial Summary', ()),
     ('Growth Opportunities', ('growth', 'opportunit', 'expand', 'improve', 'untapped', 'potential')),
-    ('Reason for Sale & Transition', ('selling', 'reason', 'transition', 'training', 'support after')),
+    ('Reason for Sale & Transition', ('selling', 'reason', 'transition', 'training', 'support after', 'non-compete', 'offered for sale',
+                                      'transferred to a buyer', 'after closing', 'special skills a buyer')),
 ]
 OPTIONAL = [
     ('Marketing & Traffic', ('marketing', 'traffic', 'seo', 'advertis', 'social media', 'email list', 'ppc')),
@@ -70,8 +77,9 @@ def _bullets(rows):
     topic, and an interview question ("Describe the business and its history: ...") is not text for buyers."""
     lines = []
     for row in rows[:MAX_ANSWERS_PER_PAGE]:
-        answer = re.sub(r'\s+', ' ', row['answer']).strip()[:MAX_ANSWER_CHARS]
-        lines.append(f'• {answer}')
+        found = fact(row.get('prompt'), row['answer'], MAX_ANSWER_CHARS)  # an importer's label and its caveats are no text for a buyer
+        if found:
+            lines.append(f"• {found['answer']}")
     return '\n'.join(lines)
 
 

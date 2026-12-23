@@ -7,6 +7,7 @@ from django.utils import timezone
 from collateral.blocks import clean_block
 from collateral.financial_pages import build_pages
 from deals.financials import current_review
+from collateral.models import CimVersion
 from deals.models import Deal
 from interviews.models import Interview
 from interviews.services import bump
@@ -87,7 +88,9 @@ class FinancialPagesTest(FinancialPagesTestBase):
         self.assertEqual((chart['chartType'], chart['format'], chart['categories']), ('bar', 'money', ['2024', '2025']))
         self.assertEqual({s['name']: s['values'] for s in chart['series']},
                          {'Revenue': [1000000, 1200000], 'SDE': [300000, 350000], 'EBITDA': [250000, 290000]})
-        self.assertIn('Figures in USD', summary['body'])
+        stored = next(p for p in CimVersion.objects.get(number=1).pages if p.get('key') == 'financial-summary')
+        self.assertIn('Figures in USD', stored['footnote'])
+        self.assertEqual(stored['lede'], 'Revenue grew 20.0% in 2025, with a 29.2% SDE margin')
 
     def test_the_profit_and_loss_summary_shows_every_period_with_margins(self):
         self.make_ready()
@@ -119,15 +122,18 @@ class FinancialPagesTest(FinancialPagesTestBase):
         self.submit_interview()
         self.approve_with_addbacks()
         pages = self.draft()
-        table = self.block(self.page(pages, 'sde-worksheet'), 'table')
+        self.assertNotIn('sde-worksheet', [p.get('key') for p in pages])  # two periods fit beside the bridge (D91)
+        table = self.block(self.page(pages, 'earnings-bridge'), 'table')
         labels = [row[0] for row in table['rows']]
         self.assertEqual(labels, ['Net income', 'Interest', 'Taxes', 'Depreciation & amortization', "Owner's personal travel",
-                                  'Owner compensation', 'Family member on payroll', 'Adjusted SDE'])
+                                  'Adjusted EBITDA', 'Owner compensation', 'Family member on payroll', 'Adjusted SDE'])
         self.assertNotIn('One-time legal fees', labels)  # not accepted
         total = table['rows'][-1]
         self.assertEqual(total[1:], ['$300,000', '$350,000'])
         for column in (1, 2):
-            self.assertEqual(sum(amount(row[column]) for row in table['rows'][:-1]), amount(total[column]))
+            steps = [amount(row[column]) for row in table['rows'][:-1] if row[0] != 'Adjusted EBITDA']
+            self.assertEqual(sum(steps), amount(total[column]))
+            self.assertEqual(sum(steps[:5]), amount(table['rows'][5][column]))
         tiles = {i['label'] for i in self.block(self.page(pages, 'financial-summary'), 'kpis')['items']}
         self.assertTrue({'Adjusted SDE', 'Adjusted EBITDA'} <= tiles)
 

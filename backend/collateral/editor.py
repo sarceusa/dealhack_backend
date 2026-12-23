@@ -40,6 +40,8 @@ from operations.ai import AiBlocked, AiRejected, ai_complete, extract_json, visi
 from operations.models import Job
 
 from .blocks import block_lines
+from .facts import facts_of
+from .modules import LIMITS_TEXT, readable
 from .financial_pages import KEYS as FINANCIAL_KEYS
 from .listing_rules import FIGURE_RE
 from .models import CimVersion, ReviewItem
@@ -55,16 +57,19 @@ IMAGES_PER_CALL = 3  # page images per AI call (keeps each request small)
 CATEGORY = 'Principal Editor'
 APPENDIX = 'Appendix'
 POINTS = 72
-TEXT_ROLES = ('text', 'qa', 'tile', 'point')
-SOLID_ROLES = ('point', 'table', 'chart', 'picture', 'tile', 'logo')
+COMPOSED_ROLES = ('card', 'stat', 'step', 'takeaway', 'sidebar', 'entry', 'row', 'milestone')  # the modules of a composed page (D85)
+TEXT_ROLES = ('text', 'qa', 'tile', 'point') + COMPOSED_ROLES
+# Renderer j1's drawing roles under the names the page checks know (text on a shape belongs to the shape).
+DRAWN_AS = {'words': 'text', 'graph': 'chart', 'grid': 'table', 'photo': 'picture', 'shape': 'panel', 'free': 'panel'}
+SOLID_ROLES = ('point', 'table', 'chart', 'picture', 'tile', 'logo') + COMPOSED_ROLES
 PROSE_LAYOUTS = ('', 'text', 'text-image')
 MAX_FINDINGS_PER_PAGE = 4  # in one reply; a page's findings are then shown as one
 PROBLEM_CHARS = 200  # the problem shown on the QA card (the fixes are kept whole for the correction)
-MAX_FACTS, FACT_CHARS, MAX_RESEARCH = 8, 400, 8
-FIX_SIZE = 11  # a corrected page must fit its box at this size (the smallest the slide builder uses for text)
-# Fonts the deck may be drawn with: Calibri and Cambria, their metric-compatible stand-ins, and the symbol fonts
-# LibreOffice uses for bullets.
-FONTS = ('calibri', 'cambria', 'carlito', 'caladea', 'dejavu', 'opensymbol', 'symbol')
+MAX_FACTS, FACT_CHARS, MAX_RESEARCH = 24, 500, 12
+SHARED_FACTS, SHARED_CHARS = 140, 170  # the company's other facts, short, so a true claim is never called unsupported
+# Fonts the deck may be drawn with: the brand fonts (Calibri, Arial; Cambria in older versions), their metric-compatible
+# stand-ins, and the symbol fonts LibreOffice uses for bullets.
+FONTS = ('calibri', 'arial', 'cambria', 'carlito', 'liberationsans', 'caladea', 'dejavu', 'opensymbol', 'symbol')
 PLACEHOLDER_RE = re.compile(
     r'lorem ipsum|\[(?:insert|add|enter|placeholder|tbd|tbc|company name|name)\b[^\]]*\]|\{\{[^}]*\}\}|\bTBD\b|\bTBC\b'
     r'|\bplaceholder\b|\bas an ai\b|language model|seller interview: \d+ answered|financial review version', re.I)
@@ -76,13 +81,25 @@ REVIEW_SYSTEM = (
     'You are the Principal Editor of an investment bank. You review pages of a Confidential Information Memorandum '
     '(CIM) before it goes to buyers, against the FACTS given with them. Report only real problems a careful banker '
     'would fix:\n'
+    '(A claim is supported when any of the page\'s facts, companyFacts, figures, research or company says it. A figure '
+    'marked as management\'s estimate is supported when the page attributes it to management once. The introduction opens '
+    'with "<brokerage> presents <company>": that is correct.)\n'
     '- a claim, reason or effect the facts do not support (for example "reflecting strong loyalty", "driven by '
     'demand");\n'
     '- a figure, name or date that differs from the facts;\n'
     '- internal or placeholder wording, first person, questions, hype words;\n'
     '- repetition, unclear or ungrammatical sentences, a headline the page text does not bear out;\n'
     '- below investment-bank standard: vague superlatives or filler, a highlight or growth point with no figure where '
-    'the facts give one, units or tense used inconsistently, a market claim on a page without its sources line.\n'
+    'the facts give one, units or tense used inconsistently, a market claim that no research supports. The app prints the source lines and '
+    'the company\'s name itself: never ask for a "Source:" line in the text;\n'
+    '- weak composition: two cards that say the same thing, a card title that does not match its text, a lede or '
+    'takeaway that is generic ("A strong business") rather than specific to the page;\n'
+    '- no analysis: a page that lists facts without saying what they mean for a buyer, or that would read the same for '
+    'any other company;\n'
+    '- management\'s own estimate given as a verified result (attribute it to management inside the sentence, never as a label on a '
+    'line of its own).\n'
+    '(The growth page\'s When column orders the steps by what each waits for and is labelled "not a commitment": never ask to remove '
+    'or empty it, nor any other cell.)\n'
     'Give at most one finding per page, covering all its problems: "page", "severity" ("major" when a buyer could be '
     'misled or the page is not presentable, "minor" for style), "problem" (one sentence of at most 25 words, quoting '
     'at most 8 words of the page) and "fix" (exactly what to change, without new facts). A page with no problem gets '
@@ -92,8 +109,10 @@ IMAGE_SYSTEM = (
     'You are the Principal Editor of an investment bank. You look at rendered slides of a Confidential Information '
     'Memorandum (CIM) before it goes to buyers, one image per page, in the order listed. Report only real problems a '
     'careful banker would fix: elements that overlap, are cut off or cannot be read; pictures that are blurred, '
-    'distorted, badly cropped or unrelated to the page; large empty areas; colours that clash with the rest of the '
-    'deck. Do not judge the wording. Give at most one finding per page: "page", "severity" ("major" when the page is '
+    'distorted, badly cropped or unrelated to the page; a stock-looking photo that a buyer would take for the '
+    'company\'s own people, products or premises; chart labels that collide or cannot be read; a table with misaligned '
+    'columns; large empty areas; a page that looks unbalanced or cluttered beside the others; a logo that is stretched '
+    'or cut. The standard is a leading investment bank\'s memorandum. Do not judge the wording. Give at most one finding per page: "page", "severity" ("major" when the page is '
     'not presentable to a buyer, "minor" otherwise), "problem" (one sentence of at most 25 words) and "fix" (what to '
     'change). A page with no problem gets no finding. Return ONLY JSON: '
     '{"findings": [{"page": n, "severity": "major", "problem": "...", "fix": "..."}]}.'
@@ -104,8 +123,12 @@ FIX_SYSTEM = (
     'You are the Principal Editor of a Confidential Information Memorandum (CIM). Apply each fix to its page and '
     'change nothing else. Never add facts, figures, names or claims; delete the words a fix names when it says so, '
     'and remove every figure listed under "remove" (with the words that only explain it). Keep the headline (one line, '
-    'at most 12 words) unless a fix is about it. Return ONLY JSON: {"pages": [{"page": n, "headline": "...", '
-    '"body": "..."}]} with each page you were given.'
+    'at most 12 words) unless a fix is about it. A fix that adds something replaces weaker words: no card, cell or page may '
+    'get longer than it was. A body with "## Cards", "## Figures", "## Steps", "## Table" or '
+    '"## Takeaway", "## Timeline" or "## Chart" lines keeps that structure exactly: one "• Title: text" line per card, '
+    'step or milestone, "• value | label | note" per figure, "| a | b |" per table row, "• label | value" per chart '
+    'item, "Label: text" for the takeaway. ' + LIMITS_TEXT + ' Return ONLY JSON: {"pages": '
+    '[{"page": n, "headline": "...", "body": "..."}]} with each page you were given.'
 )
 
 
@@ -124,8 +147,10 @@ def slide_info(plan):
     for index, spec in enumerate(plan):
         elements = []
         for element in spec.get('elements') or []:
-            item = {key: element[key] for key in ('role', 'x', 'y', 'w', 'h')}
-            if element['role'] in TEXT_ROLES and element.get('text'):
+            x, y, w, h = element.get('shown') or (element[k] for k in ('x', 'y', 'w', 'h'))  # a picture inside its box
+            item = {'role': element['role'], 'x': x, 'y': y, 'w': w, 'h': h}
+            item['role'] = DRAWN_AS.get(item['role'], item['role'])
+            if (element['role'] in TEXT_ROLES or element['role'] in DRAWN_AS) and element.get('text'):
                 item['text'] = str(element['text'])
                 if element.get('size'):
                     item['size'] = element['size']
@@ -201,7 +226,7 @@ def _spilled(info, lines):
             continue
         x0, y0, x1, y1 = line['bbox']
         middle = ((x0 + x1) / 2, (y0 + y1) / 2)
-        if any(_inside(*middle, e) for e in solid):
+        if any(_inside(*middle, e) for e in solid) or any(text in _squash(e['text']) and _inside(*middle, e) for e in info['elements'] if e.get('text')):
             continue
         owners = [e for e in boxes if text in _squash(e['text'])
                   and x0 < (e['x'] + e['w']) * POINTS and x1 > e['x'] * POINTS]
@@ -215,18 +240,28 @@ def _spilled(info, lines):
 
 
 def _kpi_values(page):
+    """The key figures a rendered page must show. Tiles under a table (the P&L's margins) are drawn only when they fit
+    below it, so they are not required."""
+    if (page.get('layout') or '') == 'table':
+        return []
     return [(item.get('label', ''), str(item['value'])) for block in page.get('blocks') or []
             if block.get('type') == 'kpis' for item in block.get('items') or [] if item.get('value')]
 
 
-def rendered_findings(pdf_bytes, slides, pages):
+def rendered_findings(pdf_bytes, slides, pages, pptx_bytes=None):
     """[finding] from the rendered PDF, checked slide by slide against `slides` (slide_info of the version's plan).
     A buyer page's problem is Critical where the broker can fix it; the cover and the brand's slides (Important
     Notice, About Us) come from the owner console, so their problems are Major."""
     import pymupdf
 
+    from .visual_qa import page_checks, parity_findings
+
     findings, fonts = [], {}
     with pymupdf.open(stream=pdf_bytes, filetype='pdf') as document:
+        if pptx_bytes:
+            findings += parity_findings(pptx_bytes, document, slides, pages, _words)
+        appendix = [i for i, s in enumerate(slides) if s.get('page') and s['page'] <= len(pages)
+                    and pages[s['page'] - 1].get('section') == APPENDIX]
         for index, pdf_page in enumerate(document):
             info = slides[index] if index < len(slides) else {'page': None, 'kind': '', 'label': f'Slide {index + 1}',
                                                                 'elements': []}
@@ -243,6 +278,8 @@ def rendered_findings(pdf_bytes, slides, pages):
                 findings.append(_finding(severe, 'visual', number, f'{where} is empty on the rendered slide. Save the pages '
                                                                     'again to render it, or remove the page.'))
                 continue
+            findings += page_checks(pdf_page, index, info, page, page.get('key') in FINANCIAL_KEYS,
+                                    last_appendix=index in appendix)
             gone = _missing(info, text)
             if gone:
                 findings.append(_finding(
@@ -292,7 +329,7 @@ def prose_pages(pages):
 
 
 def _page_text(page):
-    return f"{page.get('headline') or ''}\n{page.get('body') or ''}".strip()
+    return '\n'.join(p for p in (page.get('headline') or '', page.get('lede') or '', page.get('body') or '') if p).strip()
 
 
 def _approved_figures(deal):
@@ -328,6 +365,7 @@ def _approved_figures(deal):
 def material(deal, pages):
     """The company's information a prose page may draw on: the deal's facts, the seller's buyer-ready answers, the
     verified research, every figure of the approved financial review, and the financial pages' figures."""
+    from .datasets import worked_out
     from .outline import _buyer_answers
 
     interview = deal.interviews.order_by('-created_at').first()
@@ -340,6 +378,7 @@ def material(deal, pages):
             parts.append(page.get('body') or '')
             for block in page.get('blocks') or []:
                 parts += block_lines(block)
+    parts += worked_out(pages)
     return '\n'.join(parts)
 
 
@@ -353,10 +392,21 @@ def _as_written(tokens, text):
 
 
 def figure_findings(deal, pages, source=None):
-    """A Major finding for each prose page with figures the company's information does not give."""
+    """A Major finding for each prose page with figures the company's information does not give, and a Critical one where
+    the text contradicts the approved financials (a revenue, SDE, EBITDA or margin that no period has)."""
+    from .visual_qa import approved_values, contradictions
+
     source = material(deal, pages) if source is None else source
+    values, margins = approved_values(deal)
     findings = []
     for number, page in prose_pages(pages):
+        wrong = contradictions(readable(_page_text(page)), values, margins)
+        if wrong:
+            listed = ', '.join(wrong[:6])
+            findings.append(_finding(
+                'critical', 'financial', number, f"Page {number} ({page.get('title') or 'untitled'}) contradicts the approved "
+                f'financial review: {listed}.', fix=f'Correct {listed} to the approved figure for that period, or remove it.',
+                remove=wrong))
         extra = _as_written(unsupported(_page_text(page), source), _page_text(page))
         if extra:
             listed = ', '.join(extra[:8])
@@ -412,27 +462,175 @@ def _facts(deal, pages, prose):
             found = [f"{p.get('title')}: {p.get('headline') or (p.get('body') or '')[:200]}"
                      for n, p in prose if n != number]
         else:
-            found = [f"{a['question']} {a['answer']}" for a in answers.get(page.get('key'), [])]
+            found = [_fact_line(f) for f in facts_of(answers.get(page.get('key'), []))]
         facts[number] = [' '.join(f.split())[:FACT_CHARS] for f in found[:MAX_FACTS]]
     return facts
 
 
-def _review_request(deal, chunk, facts, figures, research, company):
-    payload = {'company': company, 'pages': [
-        {'page': n, 'title': p.get('title', ''), 'headline': p.get('headline', ''), 'body': p.get('body', ''),
+def _fact_line(fact):
+    return f"{fact['question']} {fact['answer']}" + (" (management's estimate)" if fact.get('status') else '')
+
+
+def _shared_facts(deal):
+    """Every fact the company gave, short: what a page may say beyond its own facts."""
+    from .outline import _buyer_answers
+
+    interview = deal.interviews.order_by('-created_at').first()
+    found = facts_of([{'question': q.prompt, 'answer': q.answer} for q in _buyer_answers(interview)], SHARED_CHARS)
+    return [f['answer'] for f in found][:SHARED_FACTS]
+
+
+def _review_request(deal, chunk, facts, figures, research, company, shared=()):
+    payload = {'company': company, 'brokerage': deal.organization.name, 'pages': [
+        {'page': n, 'title': p.get('title', ''), 'headline': p.get('headline') or p.get('lede', ''),
+         'body': readable(p.get('body', '')),
          'facts': facts.get(n, []), **({'snapshot': p['snapshot']} if p.get('snapshot') else {}),
          **({'sources': p['sources_note']} if p.get('sources_note') else {})} for n, p in chunk]}
     if figures:
         payload['figures'] = figures
     if research:
         payload['research'] = research
+    if shared:
+        payload['companyFacts'] = list(shared)
     return 'Review these CIM pages against their facts.\n' + json.dumps(payload, ensure_ascii=False)
 
 
+def _writers(deal):
+    """The ids of the models that wrote most of the current text: a different model reviews it when one qualifies."""
+    from django.db.models import Count
+
+    from operations.models import AiCall
+
+    top = AiCall.objects.filter(deal=deal, succeeded=True, task_type__in=('cim_write', 'cim_write_key', 'cim_revision', FIX_KIND)) \
+        .order_by().values('model').annotate(n=Count('id')).order_by('-n').first()
+    return (top['model'],) if top else ()
+
+
+def _identity(cim):
+    """[what each page of a version is]: its content and the picture placed on it. Two pages with the same identity look and
+    read the same, whatever version they are in."""
+    drawn = {'slide', 'design', 'render_file_id'}
+    placed = {str(use): (file, sha) for use, file, sha in (tuple(entry)[:3] for entry in cim.images or [])}
+    more = [placed.get('logo')] if placed.get('logo') else []
+
+    def pictures(page, number):
+        slots = [f'{use}{mark}' for mark in ('', '#2', '#3', '#4') for use in (f"key:{page.get('key')}", f'page:{number}')]
+        first, *others = [placed[s] for s in slots if s in placed] or [None]
+        return [first, *others, *more]
+    return [json.dumps([{k: v for k, v in page.items() if k not in drawn}, *pictures(page, number)], sort_keys=True, default=str)
+            for number, page in enumerate(cim.pages, start=1)]
+
+
+def reviewed_before(cim):
+    """{page number: (earlier version, its page number)} of the pages an earlier version already had, unchanged, when it was
+    reviewed with the same renderer. Their review still holds: only what a save changed is read again and may be corrected, so
+    replacing one picture or revising one page never touches the others."""
+    from .pptx_builder import RENDERER_VERSION
+
+    wanted, found = {}, {}
+    for number, identity in enumerate(_identity(cim), start=1):
+        wanted.setdefault(identity, number)
+    for earlier in cim.deal.cim_versions.filter(number__lt=cim.number).order_by('-number')[:12]:
+        job = job_for(earlier)
+        if job is None or job.status != Job.Status.SUCCEEDED or (job.checkpoint or {}).get('renderer') != RENDERER_VERSION:
+            continue
+        for number, identity in enumerate(_identity(earlier), start=1):
+            if identity in wanted and wanted[identity] not in found:
+                found[wanted[identity]] = (earlier, number)
+        if len(found) == len(wanted):
+            break
+    return found
+
+
+def _carried(before, fresh):
+    """What was judged about the unchanged pages when they were last read (by the reviewing models), with a waiver kept. What the
+    code checks is checked afresh on every version, so a fault that is gone, a missing picture say, is not carried along."""
+    known = {f['message']: f for f in fresh}
+    found = []
+    for number, (earlier, was) in sorted(before.items()):
+        reviewed = job_for(earlier)
+        judged = ((reviewed and reviewed.checkpoint) or {}).get('judged')
+        for item in earlier.review_items.filter(kind=ReviewItem.Kind.FINDING, category=CATEGORY, page_number=was,
+                                                status__in=(ReviewItem.Status.OPEN, ReviewItem.Status.WAIVED)):
+            problem, fix = split_message(item.message)
+            problem = re.sub(rf'^Page {was}\b', f'Page {number}', problem)
+            if problem in known:
+                known[problem].setdefault('carried', item)  # made again by a check: only the broker's waiver comes along
+            elif judged is None or str(item.id) in judged or item.status == ReviewItem.Status.WAIVED:
+                found.append(_finding(item.severity, item.check_type, number, problem, fix=fix, carried=item))
+    return found
+
+
+def _damaged(page, body):
+    """Why a changed text would harm its page's layout, or None: words that would be cut, or modules gone below what the
+    layout needs (a process of one step)."""
+    from .modules import from_text, shortened
+    from .writer import LIMITS
+
+    cut = shortened(body)
+    if cut:
+        return cut
+    before, after = from_text(page.get('body') or ''), from_text(body)
+    was, now = before['table'], after['table']
+    if was and (not now or [c.lower() for c in now['columns']] != [c.lower() for c in was['columns']]):
+        return f'keep the table with its columns: {", ".join(was["columns"])}'
+    from .writer import empty_cell, label_only
+
+    filled = {(str(r[0]).strip().lower(), c) for r in (was or {}).get('rows') or [] for c, cell in zip(was['columns'], r) if str(cell).strip()}
+    gap = empty_cell(now)
+    if gap and ((str(gap[0]).strip().lower(), gap[1]) in filled or gap[1] == 'When'):
+        return f'keep every cell filled: "{gap[1]}" of "{gap[0]}" is empty'
+    lone = label_only(after['paragraphs']) or next((f"{c['title']}:" for k in ('cards', 'steps') for c in after[k] if not c['text'].strip()
+                                                   and c not in before[k]), None)  # a line between sections is read as a card with no text
+    if lone and lone not in before['paragraphs']:
+        return f'"{lone.strip()}" is only a label: attribute inside the sentence instead'
+    for name, (least, _most) in LIMITS.get(page.get('template') or '', {}).items():
+        if len(after[name]) < min(least, len(before[name])):
+            return f'keep at least {min(least, len(before[name]))} {name} (it has {len(after[name])})'
+    return None
+
+
+def page_facts(deal, pages):
+    """{page number: [fact]}: what the seller, the research and the approved figures say on each page's topic, for a targeted
+    revision."""
+    return _facts(deal, None, [(n, p) for n, p in pages if p.get('key') != EXECUTIVE])
+
+
+def revision_fit(deal, pages, numbers, instruction):
+    """A check of a revision's reply: each page still fits its slide, with no internal wording and no figure the company did
+    not give (a figure in the broker's own instruction is theirs to add)."""
+    from . import images as cim_images
+    from .deck import fit_problem
+
+    source, pictured = material(deal, pages) + '\n' + instruction, set(cim_images.placed(deal, pages)['pages'])
+
+    def check(data):
+        for entry in data['pages']:
+            number, body = entry['page'], entry['body'].strip()
+            page = pages[number - 1]
+            internal = INTERNAL_RE.search(body)
+            if internal and internal.group(0).lower() not in (page.get('body') or '').lower():
+                return f'page {number} has internal wording: "{internal.group(0)}"'
+            extra = unsupported(body, f'{source}\n{_page_text(page)}')
+            if extra:
+                return f'page {number} has figures that are not in the facts: {", ".join(extra)}'
+            if page.get('template'):
+                harm = _damaged(page, body)
+                if harm:
+                    return f'page {number}: {harm}'
+                problem = fit_problem({**page, 'body': body}, number in pictured)
+                if problem:
+                    return f'page {number}: {problem}'
+        return None
+    return check
+
+
 def ai_findings(deal, job, pages, prose):
-    """(findings, not_reviewed {page number: reason}) of the AI review, REVIEW_CHUNK pages per call."""
+    """(findings, not_reviewed {page number: reason}) of the AI review, REVIEW_CHUNK pages per call, by a model other than
+    the one that wrote most of the pages when there is one."""
+    writers = _writers(deal)
     facts = _facts(deal, pages, prose)
-    figures, company = key_figures(deal), _company(deal)
+    figures, company, shared = key_figures(deal), _company(deal), _shared_facts(deal)
     research = [' '.join(item.statement.split())[:300] for items in _research(deal).values() for item in items][:MAX_RESEARCH]
     chunks = [prose[i:i + REVIEW_CHUNK] for i in range(0, len(prose), REVIEW_CHUNK)]
     findings, skipped, stopped = [], {}, None
@@ -442,10 +640,11 @@ def ai_findings(deal, job, pages, prose):
             skipped.update({n: stopped for n in numbers})
             continue
         _progress(job, step='reviewing', done=done, total=len(chunks))
-        prompt = _review_request(deal, chunk, facts, figures, research, company)
+        prompt = _review_request(deal, chunk, facts, figures, research, company, shared)
         try:
             text = ai_complete(KIND, prompt, system=REVIEW_SYSTEM, deal=deal, job=job, agent='editor',
-                               confidential=True, validate=lambda reply, allowed=numbers: review_problem(reply, allowed))
+                               confidential=True, avoid=writers,
+                               validate=lambda reply, allowed=numbers: review_problem(reply, allowed))
         except AiRejected as exc:  # this chunk's replies could not be used: the others are still reviewed
             skipped.update({n: f'its replies could not be used ({_reason(exc)})' for n in numbers})
             continue
@@ -472,22 +671,25 @@ def _page_images(cim):
 
     ids = {page.get('render_file_id') for page in cim.pages if page.get('render_file_id')}
     files = {str(f.id): f for f in StoredFile.objects.filter(id__in=ids)}
-    found = []
+    found, seen = [], set()
     for number, page in enumerate(cim.pages, start=1):
         stored = files.get(page.get('render_file_id') or '')
-        if stored is not None:
+        if page.get('section') == APPENDIX:  # the seller's own answers in one running layout: nothing to compose
+            continue
+        if stored is not None and page.get('slide', number) not in seen:
+            seen.add(page.get('slide', number))
             found.append((number, page.get('title') or 'untitled', file_path(stored).read_bytes()))
     return found
 
 
-def image_findings(deal, job, cim):
+def image_findings(deal, job, cim, skip=()):
     """(findings, {state, note}) of the AI's look at the rendered page images. state: off (no rendered pages), done,
     partial (some replies could not be used) or skipped (no vision model, or the AI could not run)."""
     if not any(page.get('render_file_id') for page in cim.pages):
         return [], {'state': 'off', 'note': ''}
     if not vision_available(IMAGE_KIND):
         return [], {'state': 'skipped', 'note': NO_VISION}
-    pages = _page_images(cim)
+    pages = [entry for entry in _page_images(cim) if entry[0] not in skip]
     chunks = [pages[i:i + IMAGES_PER_CALL] for i in range(0, len(pages), IMAGES_PER_CALL)]
     findings, unread, reasons = [], [], []
     for done, chunk in enumerate(chunks):
@@ -547,7 +749,7 @@ def _not_reviewed(pages, skipped):
 
 def fix_problem(text, requested, source, pictured):
     """Why the corrections cannot be used, or None. `requested` is {page number: {page, fixes, remove}}."""
-    from .pptx_builder import body_room, fits
+    from .deck import fit_problem
 
     try:
         data = extract_json(text)
@@ -572,6 +774,9 @@ def fix_problem(text, requested, source, pictured):
             headline = _tidy(entry.get('headline') or '')
             if not headline or len(headline) > MAX_HEADLINE:
                 return f'page {number} needs a headline of at most {MAX_HEADLINE} characters'
+        opening = re.match(r'(.{2,80}?) presents ', page.get('body') or '')
+        if page.get('key') == EXECUTIVE and opening and not body.startswith(f'{opening.group(1)} presents '):
+            return f'page {number} must still open with "{opening.group(1)} presents"'
         whole = f'{headline}\n{body}'
         internal = INTERNAL_RE.search(whole) or PLACEHOLDER_RE.search(whole)
         if internal:
@@ -582,9 +787,13 @@ def fix_problem(text, requested, source, pictured):
         extra = unsupported(whole, f'{source}\n{_page_text(page)}')
         if extra:
             return f'page {number} has figures that are not in the facts: {", ".join(extra)}'
-        width, height = body_room(headline, number in pictured)
-        if not fits(body, width, height, FIX_SIZE):
-            return f'page {number} is too long for its slide ({len(body.split())} words): shorten it'
+        if page.get('template'):  # a composed page: its modules must still fit (the slide builder's measure)
+            harm = _damaged(page, body)
+            if harm:
+                return f'page {number}: {harm}'
+        problem = fit_problem({**page, 'headline': headline, 'body': body}, number in pictured)
+        if problem:
+            return f'page {number}: {problem} ({len(body.split())} words)'
     return None
 
 
@@ -685,6 +894,10 @@ def _record(deal, cim, findings):
         item = ReviewItem.objects.create(deal=deal, cim=cim, kind=ReviewItem.Kind.FINDING, check_type=finding['check'],
                                          severity=finding['severity'], page_number=finding['page'],
                                          message=_message(finding)[:4000], category=CATEGORY)
+        old = finding.get('carried')
+        if old is not None and old.status == ReviewItem.Status.WAIVED:  # the broker's decision on an unchanged page stands
+            item.status, item.waived_by, item.waiver_reason = old.status, old.waived_by, old.waiver_reason
+            item.save(update_fields=['status', 'waived_by', 'waiver_reason', 'updated_at'])
         finding['item'] = item.id
 
 
@@ -713,32 +926,68 @@ def review(job):
         from deals.storage import file_path
 
         try:
-            findings += rendered_findings(file_path(cim.pdf_file).read_bytes(), slides, cim.pages)
+            pptx = file_path(cim.pptx_file).read_bytes() if cim.pptx_file_id else None
+            pdf = file_path(cim.pdf_file).read_bytes()
+            findings += rendered_findings(pdf, slides, cim.pages, pptx)
+            from . import deck_qa
+
+            told = {(f['page'], f['check']) for f in findings if f['page'] and ('nearly empty' in f['message'] or 'room for more' in f['message'])}
+            findings += [f for f in deck_qa.findings(cim, slides, pdf, pptx) if not ('large empty area' in f['message'] and (f['page'], f['check']) in told)]
         except Exception as exc:  # noqa: BLE001 - an unreadable PDF is a finding, not a stuck version
             findings.append(_finding('major', 'visual', None, f'The Principal Editor could not read the rendered PDF '
                                                                f'({type(exc).__name__}). Check the slides yourself.'))
-    pictured, images = image_findings(deal, job, cim)
+    from .pptx_builder import RENDERER_VERSION
+
+    before = reviewed_before(cim)
+    same = set(before)
+    _progress(job, renderer=RENDERER_VERSION, kept=len(same))
+    pictured, images = image_findings(deal, job, cim, same)
     findings += pictured
     _progress(job, images=images)
-    findings += figure_findings(deal, cim.pages)
+    from .visual_qa import repeated_sentences
+
+    findings += figure_findings(deal, cim.pages) + repeated_sentences(cim.pages)
     prose = prose_pages(cim.pages)
-    found, skipped = ai_findings(deal, job, cim.pages, prose) if prose else ([], {})
-    findings += found + _not_reviewed(cim.pages, skipped)
+    again = [(n, p) for n, p in prose if n not in same]
+    found, skipped = ai_findings(deal, job, cim.pages, again) if again else ([], {})
+    carried = _carried(before, findings)
+    findings += carried + found + _not_reviewed(cim.pages, skipped)
     _record(deal, cim, findings)
+    judged = [str(f['item']) for f in [*pictured, *carried, *found]]
     corrected = None
     if round_ < MAX_ROUNDS:
-        corrected = _correct(deal, job, cim, findings, round_)
-    result = {**job.checkpoint, 'step': 'done', 'round': round_, 'found': len(findings), 'reviewed': len(prose) - len(skipped)}
+        corrected = _correct(deal, job, cim, [f for f in findings if f['page'] not in same], round_)
+    result = {**job.checkpoint, 'judged': judged, 'step': 'done', 'round': round_, 'found': len(findings), 'reviewed': len(prose) - len(skipped)}
     if corrected:
         new, pages = corrected
         return {**result, 'corrected': pages, 'newVersion': new.number}
+    # The quality report and source list are attached before the version is ready, so whoever reads it as ready (the
+    # CIM page, a download) finds them (D101).
+    quality = _quality(cim)
+    if quality:
+        _progress(job, **quality)
     with transaction.atomic():
         current = CimVersion.objects.select_for_update().get(id=cim.id)
         if current.status == CimVersion.Status.QA:
             current.status = CimVersion.Status.READY
             current.save(update_fields=['status', 'updated_at'])
             _tell_ready(current)
-    return {**result, 'counts': _counts(cim)}
+    return {**result, 'counts': _counts(cim), **quality}
+
+
+def _quality(cim):
+    """The version's source manifest and quality report ({'quality': {files, meta}}); a problem writing them is logged and
+    never holds the version back."""
+    from .quality_report import write
+
+    try:
+        with transaction.atomic():
+            return {'quality': write(cim)}
+    except Exception:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).exception('The quality report of CIM %s was not written', cim.id)
+        return {}
 
 
 def _tell_ready(cim):

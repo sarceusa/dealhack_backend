@@ -97,7 +97,18 @@ UNSPLASH_APP_NAME=os.environ.get('UNSPLASH_APP_NAME','dealhack').strip() or 'dea
 MFA_REQUIRED_ROLES=[x.strip() for x in os.environ.get('MFA_REQUIRED_ROLES','').split(',') if x.strip()]
 
 # ---- AI providers. "mock" runs locally with no network; real providers need keys AND an approved AiModel row. ----
-AI_PROVIDERS_ENABLED=[x.strip() for x in os.environ.get('AI_PROVIDERS_ENABLED','mock').split(',') if x.strip()]
+def ai_providers(raw, openai_key):
+    """The AI services to use, from AI_PROVIDERS_ENABLED. A value inherited from the terminal that started the server
+    wins over .env; when it names only retired or unknown services (such as "groq") while an OpenAI key is set, OpenAI
+    is used, so a stale terminal can't switch the AI off. Without a key such a value stays, and the AI explains it."""
+    names=[x.strip().lower() for x in (raw or '').split(',') if x.strip()]
+    usable=[x for x in names if x in ('mock','anthropic','openai')]
+    if usable:
+        return usable
+    if openai_key:
+        return ['openai']
+    return names or ['mock']
+AI_PROVIDERS_ENABLED=ai_providers(os.environ.get('AI_PROVIDERS_ENABLED','mock'),os.environ.get('OPENAI_API_KEY','').strip())
 if 'test' in _sys.argv:
     AI_PROVIDERS_ENABLED=['mock']  # tests never call an external AI service, whatever .env says
 ANTHROPIC_API_KEY=os.environ.get('ANTHROPIC_API_KEY','')
@@ -107,7 +118,10 @@ OPENAI_API_BASE=os.environ.get('OPENAI_API_BASE','https://api.openai.com/v1').rs
 # CIM pictures (D79): the CIM fills its empty picture slots once per deal (client pictures, then Unsplash, then an image
 # generated with OPENAI_IMAGE_MODEL at about OPENAI_IMAGE_USD each).
 CIM_AUTO_PICTURES=os.environ.get('CIM_AUTO_PICTURES','1')=='1'
-CIM_GENERATE_PICTURES=os.environ.get('CIM_GENERATE_PICTURES','1')=='1'
+# AI-generated pictures (cover and industry page only) are off unless the owner turns them on (D88).
+CIM_GENERATE_PICTURES=os.environ.get('CIM_GENERATE_PICTURES','0')=='1'
+# The company's own logo and pictures from its website when the broker uploaded none (D91); never during tests (no network).
+CIM_WEBSITE_PICTURES=CIM_AUTO_PICTURES and os.environ.get('CIM_WEBSITE_PICTURES','1')=='1' and 'test' not in _sys.argv
 OPENAI_IMAGE_MODEL=os.environ.get('OPENAI_IMAGE_MODEL','gpt-image-2').strip() or 'gpt-image-2'
 OPENAI_IMAGE_USD=os.environ.get('OPENAI_IMAGE_USD','0.06')
 # Voice notes (D64): transcription providers in order (OpenAI-compatible /audio/transcriptions); tests use 'mock'.

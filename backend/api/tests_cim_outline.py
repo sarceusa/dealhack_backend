@@ -48,12 +48,17 @@ class OutlineTestBase(CimTestBase):
 
     ANSWERS = [  # (section, prompt, answer, kind, columns)
         ('About the business', 'Describe the business and its history.', 'Founded in 2016 as an online store.', 'question', []),
-        ('About the business', 'What products do you sell?', 'Outdoor gear and camping supplies.', 'question', []),
-        ('About the business', 'Who are your customers?', 'Campers and hikers across the US.', 'question', []),
-        ('About the business', 'How many employees work in the business?', 'Two part-time staff.', 'question', []),
+        ('About the business', 'What products do you sell?', 'Outdoor gear and camping supplies. The range covers '
+         'tents, stoves, packs and clothing from partner brands, picked for weekend hikers and families.', 'question', []),
+        ('About the business', 'Who are your customers?', 'Campers and hikers across the US. Most buyers are '
+         'families planning weekend trips, and many come back each spring to replace gear and add to their kit.', 'question', []),
+        ('About the business', 'How many employees work in the business?', 'Two part-time staff. One packs and '
+         'ships orders from the garage workshop, and the other answers customers and keeps the product pages up to date.', 'question', []),
         ('About the business', 'Thank you for your time.', '', 'note', []),
         ('Growth', 'What are the growth opportunities?', 'Wholesale accounts and Amazon Europe.', 'question', []),
-        ('Growth', 'Why are you selling?', 'Retirement.', 'question', []),
+        ('Growth', 'Why are you selling?', 'Retirement. The owner has run the store since it opened, wants to spend more time with '
+         'family, and would like to hand it to a buyer who will keep the name, the staff and the supplier relationships. The owner is '
+         'ready to stay on part time while the new owner learns the busy spring season.', 'question', []),
         ('Numbers', 'Sales by channel', json.dumps([['Amazon', '60%'], ['Shopify', '40%']]), 'table', ['Channel', 'Share']),
         ('Numbers', 'Revenue by year', json.dumps([['2024', '1,000,000'], ['2025', '1,200,000']]), 'chart', ['Year', 'Revenue']),
     ]
@@ -107,22 +112,18 @@ class OutlineTest(OutlineTestBase):
         Deal.objects.filter(id=self.deal['_id']).update(code_name='Project Maple')
         pages = compose(Deal.objects.get(id=self.deal['_id']))['pages']
         keys = [p['key'] for p in pages]
-        self.assertEqual(keys[:2], ['executive-summary', 'financial-summary'])
+        # the introduction, why to own it (always, from the strongest facts), the numbers, then the financial summary
+        self.assertEqual(keys[:3], ['executive-summary', 'investment-highlights', 'financial-summary'])
+        self.assertNotIn('key-metrics', keys)  # this seller gave no operating figures to show
         for key in ('business-overview', 'products-services', 'customers-market', 'operations-team', 'profit-and-loss',
-                    'growth-opportunities', 'reason-for-sale-transition', 'deal-summary'):
+                    'revenue-and-margins', 'growth-opportunities', 'reason-for-sale-transition'):
             self.assertIn(key, keys)
         self.assertLess(keys.index('operations-team'), keys.index('profit-and-loss'))
         self.assertLess(keys.index('profit-and-loss'), keys.index('growth-opportunities'))
-        self.assertLess(keys.index('reason-for-sale-transition'), keys.index('deal-summary'))
+        self.assertNotIn('deal-summary', keys)  # the numbers page has the key figures; they are not repeated at the end
         # every page names its section, and the sections come in the house order
         sections = list(dict.fromkeys(p['section'] for p in pages))
         self.assertEqual(sections, SECTIONS)
-        # the closing summary carries the code name and the review's key figures
-        closing = next(p for p in pages if p['key'] == 'deal-summary')
-        self.assertIn('Project Maple', closing['body'])
-        self.assertEqual(closing['layout'], 'kpis')
-        tiles = {i['label']: i['value'] for b in closing['blocks'] if b['type'] == 'kpis' for i in b['items']}
-        self.assertEqual(tiles['Revenue'], '$1.2M')
 
     def test_pages_without_data_are_left_out_with_a_reason(self):
         self.make_ready()
@@ -144,7 +145,8 @@ class OutlineTest(OutlineTestBase):
         Question.objects.create(interview=interview, section_title='Growth', section_position=1, position=50,
                                 prompt='What transition support will you offer after the sale?',
                                 answer='Ninety days of training.', answer_state='confirmed', confirmed_at=timezone.now())
-        pages = [p for p in compose(self.deal_row)['pages'] if p['layout'] == 'text']
+        # (the Investment Highlights draw on the strongest facts of every topic)
+        pages = [p for p in compose(self.deal_row)['pages'] if p['layout'] == 'text' and p['key'] != 'investment-highlights']
         where = {}
         for page in pages:
             for line in filter(None, page['body'].split('\n')):
@@ -171,22 +173,51 @@ class OutlineTest(OutlineTestBase):
             self.assertNotIn(key, keys)
         merged = next(p for p in pages if p['key'] == 'further-business-details')
         self.assertEqual((merged['title'], merged['section'], merged['layout']),
-                         ('Further Business Details', 'Company Overview', 'text'))
+                         ('Suppliers & Technology', 'Company Overview', 'text'))  # named by its topics
         for answer in ('Two domestic suppliers.', 'Shopify.', 'One registered trademark.'):
             self.assertIn(answer, merged['body'])
         self.assertEqual(len(merged['answers']), 3)
-        for title in ('Suppliers & Inventory', 'Technology & Platforms', 'Intellectual Property'):
+        for title in ('Suppliers & Inventory', 'Technology & Intellectual Property'):
             self.assertIn(title, merged['reason'])
         self.assertLess(keys.index('operations-team'), keys.index('further-business-details'))
         self.assertLess(keys.index('further-business-details'), keys.index('profit-and-loss'))
 
-    def test_a_topic_with_enough_to_say_keeps_its_own_page_and_one_thin_topic_is_not_merged(self):
+    def test_operating_figures_get_a_metrics_page_and_each_figure_once(self):
+        self.make_ready()
+        self.add_answers(('What is your average order value?', '$58.00 before refunds.'), ('Average Order Value', 'AOV is $58.00.'),
+                         ('What is your customer churn rate?', '5.0% a month.'), ('Customer acquisition cost', '$28 per first order.'),
+                         ('Monthly traffic statistics', '1.2 million sessions a month.'))
+        page = next(p for p in compose(self.deal_row)['pages'] if p['key'] == 'key-metrics')
+        self.assertEqual(page['title'], 'Key Operating Metrics')
+        self.assertEqual(len([a for a in page['answers'] if '58' in a['answer']]), 1)
+
+    def test_one_line_on_the_sale_shares_the_growth_page(self):
+        self.make_ready()
+        Question.objects.filter(interview__deal=self.deal_row, prompt='Why are you selling?').update(answer='Retirement.')
+        pages = {p['key']: p for p in compose(self.deal_row)['pages']}
+        self.assertNotIn('reason-for-sale-transition', pages)
+        self.assertEqual(pages['growth-opportunities']['title'], 'Growth & Transition')
+        self.assertIn('Retirement.', pages['growth-opportunities']['body'])
+
+    def test_required_topics_with_a_line_each_share_a_page_too(self):
+        self.make_ready()
+        for start, answer in (('What products', 'Outdoor gear.'), ('Who are your customers', 'Campers and hikers.'),
+                              ('How many employees', 'Two staff.')):
+            Question.objects.filter(interview__deal=self.deal_row, prompt__startswith=start).update(answer=answer)
+        pages = {p['key']: p for p in compose(self.deal_row)['pages']}
+        self.assertNotIn('products-services', pages)
+        self.assertEqual(pages['further-business-details']['title'], 'Products, Customers & Operations')
+
+    def test_a_topic_with_enough_to_say_keeps_its_own_page_and_one_thin_topic_joins_the_page_before_it(self):
         self.make_ready()
         long_answer = ' '.join(['Two domestic suppliers ship within five days under annual contracts.'] * 8)
         self.add_answers(('Who are your main suppliers?', long_answer), ('Do you own any trademarks?', 'One registered trademark.'))
         keys = [p['key'] for p in compose(self.deal_row)['pages']]
         self.assertIn('suppliers-inventory', keys)
-        self.assertIn('intellectual-property', keys)
+        self.assertNotIn('intellectual-property', keys)
+        page = next(p for p in compose(self.deal_row)['pages'] if p['key'] == 'suppliers-inventory')
+        self.assertEqual(page['title'], 'Suppliers, Inventory & Intellectual Property')
+        self.assertIn('One registered trademark.', page['body'])
         self.assertNotIn('further-business-details', keys)
 
     def test_drafted_sentences_read_cleanly(self):
@@ -238,7 +269,7 @@ class BrandTextTest(OutlineTestBase):
         org.save()
 
     def test_the_notice_and_about_us_come_from_the_brand(self):
-        self.brand(cimNotice='This memorandum is confidential and for evaluation only.',
+        self.brand(cimNotice='This memorandum is confidential and for evaluation only. ' + 'Buyers rely on their own advisers. ' * 5,
                    cimAbout='We are a business brokerage for online companies.')
         self.make_ready()
         self.draft()
@@ -247,45 +278,42 @@ class BrandTextTest(OutlineTestBase):
         self.assertEqual(notice, 1)  # right after the cover
         self.assertIn('This memorandum is confidential and for evaluation only.', texts[notice])
         about = next(i for i, t in enumerate(texts) if 'We are a business brokerage for online companies.' in t)
-        appendix = next(i for i, t in enumerate(texts) if 'Seller Interview — About the business' in t)
+        appendix = next(i for i, t in enumerate(texts) if 'Seller Interview —' in t and 'APPENDIX' in t.upper())
         self.assertLess(about, appendix)  # About Us comes before the appendix
-        self.assertFalse([f for f in self.client.get(self.url).json()['deal']['cim']['findings'] if 'brand' in f['message']])
+        self.assertFalse([f for f in self.client.get(self.url).json()['deal']['cim']['findings'] if 'The brand' in f['message']])
 
-    def test_missing_brand_text_leaves_the_page_out_with_a_major_finding_that_can_be_waived(self):
+    def test_missing_brand_text_gets_the_standard_notice_and_a_major_finding_for_about_us(self):
         self.brand(cimNotice='', cimAbout='')
         self.make_ready()
         cim = self.draft()
         texts = '\n'.join(slide_text(s) for s in deck_of(1).slides)
-        self.assertNotIn('Important Notice', texts)
-        found = [f for f in cim['findings'] if 'brand' in f['message']]
-        self.assertEqual(len(found), 2, cim['findings'])
-        self.assertTrue(all(f['severity'] == 'major' for f in found))
-        refused = self.send('post', f'{self.url}/cim/approve')
-        self.assertEqual(refused.status_code, 409)
-        for finding in found:
-            waived = self.send('post', f"{self.url}/cim/findings/{finding['_id']}/waive",
-                               {'reason': 'The owner is writing the brand text this week.'})
-            self.assertEqual(waived.status_code, 200, waived.content)
+        self.assertIn('Important Notice', texts)  # every CIM carries a confidentiality notice, in the brand's name (D88)
+        self.assertIn('prepared by Website Closers', texts)
+        found = {f['severity']: f for f in cim['findings'] if 'The brand' in f['message']}
+        self.assertEqual(set(found), {'minor', 'major'}, cim['findings'])
+        self.assertIn('About Us', found['major']['message'])
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 409)
+        waived = self.send('post', f"{self.url}/cim/findings/{found['major']['_id']}/waive",
+                           {'reason': 'The owner is writing the brand text this week.'})
+        self.assertEqual(waived.status_code, 200, waived.content)
 
 
 class SlidesTest(OutlineTestBase):
-    def test_cover_contents_dividers_and_each_page_on_its_own_slide(self):
+    def test_cover_contents_and_each_page_on_its_own_slide(self):
         self.make_ready()
         cim = self.draft()
         deck = deck_of(1)
         texts = [slide_text(s) for s in deck.slides]
         self.assertIn('Acme Supplies', texts[0])  # the real company name on the cover
-        self.assertIn('Confidential Information Memorandum', texts[0])
-        contents = next(i for i, t in enumerate(texts) if t.strip().startswith('Contents'))
+        self.assertIn('CONFIDENTIAL INFORMATION MEMORANDUM', texts[0])
+        contents = next(i for i, t in enumerate(texts) if t.strip().startswith('CONTENTS'))
         for section in SECTIONS:
             self.assertIn(section, texts[contents])
-        # a divider before each section; every page's slide shows its title
-        for page in cim['pages']:
-            self.assertIn(page['title'], texts[page['slide']])
+        # every page's slide shows its topic, and no slide is spent on a divider
+        for page in cim['pages']:  # the appendix runs on across its slides under one title, a heading per interview section
+            self.assertIn(page['title'].removeprefix('Seller Interview — ').lower(), texts[page['slide']].lower())
         stored = CimVersion.objects.get(number=1).pages
         self.assertTrue(all(p['render_file_id'] for p in stored))
-        dividers = [i for i, t in enumerate(texts) if t.strip() in [f'0{n}\n{s}' for n, s in enumerate(SECTIONS, start=1)]]
-        self.assertEqual(len(dividers), len(SECTIONS))
 
     def test_tables_charts_and_key_figures_are_native(self):
         self.make_ready()
@@ -294,10 +322,10 @@ class SlidesTest(OutlineTestBase):
         page = {p['key']: p for p in cim['pages']}
         summary = deck.slides[page['financial-summary']['slide']]
         charts = [s for s in summary.shapes if s.has_chart]
-        self.assertEqual(len(charts), 1)
-        self.assertEqual(charts[0].chart.chart_type, XL_CHART_TYPE.COLUMN_CLUSTERED)
+        self.assertEqual([c.chart.chart_type for c in charts], [XL_CHART_TYPE.COLUMN_CLUSTERED, XL_CHART_TYPE.COLUMN_STACKED])  # revenue; what each dollar went to
         self.assertEqual(list(charts[0].chart.plots[0].categories), ['2024', '2025'])
-        self.assertIn('$1.2M', slide_text(summary))  # a key-figure tile
+        self.assertEqual(charts[0].chart.plots[0].series[0].values[-1], 1200000)
+        self.assertIn('$350K', slide_text(summary))  # SDE, in the strip under the columns
         pnl = deck.slides[page['profit-and-loss']['slide']]
         tables = [s for s in pnl.shapes if s.has_table]
         self.assertEqual(len(tables), 1)
@@ -365,18 +393,19 @@ class SlidesTest(OutlineTestBase):
                     shown += [shape.table.cell(r, 0).text for r in range(1, len(shape.table.rows))]
         self.assertEqual(shown, [r[0] for r in rows])
 
-    def test_headings_use_the_heading_font_and_text_the_body_font(self):
+    def test_headings_and_text_use_the_brand_font(self):
         self.make_ready()
         cim = self.draft()
         slide = deck_of(1).slides[cim['pages'][2]['slide']]
         fonts = {run.font.name for shape in slide.shapes if shape.has_text_frame
                  for paragraph in shape.text_frame.paragraphs for run in paragraph.runs}
-        self.assertTrue({'Cambria', 'Calibri'} <= fonts, fonts)
+        self.assertEqual(fonts, {'Calibri'})
 
     def test_the_server_has_metric_compatible_fonts(self):
         dockerfile = (Path(settings.BASE_DIR).parent / 'Dockerfile').read_text(encoding='utf-8')
         self.assertIn('fonts-crosextra-carlito', dockerfile)
         self.assertIn('fonts-crosextra-caladea', dockerfile)
+        self.assertIn('fonts-liberation', dockerfile)
 
 
 class PicturePlacementTest(OutlineTestBase):

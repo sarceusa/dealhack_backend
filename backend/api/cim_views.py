@@ -46,7 +46,7 @@ def cim_revision(request, deal_id):
     item.refresh_from_db()
     if item.status == 'rejected':  # an error keeps the request in the broker's queue, to send again later
         raise ApiError(f'Revision not applied: {cim_service.revision_error(item)}.', status=409)
-    notice = 'Revision applied as a new version.' if item.status == 'fixed' else 'Revision request recorded.'
+    notice = cim_service.revision_notice(item) if item.status == 'fixed' else 'Revision request recorded.'
     return deal_response(deal, notice=notice)
 
 
@@ -91,6 +91,19 @@ def cim_waive(request, deal_id, finding_id):
     item = call(cim_service.waive_finding, deal, finding_id, read_json(request).get('reason'), request.user)
     audit(request, 'cim.finding_waived', deal, {'finding': str(item.id), 'reason': item.waiver_reason})
     return deal_response(deal, notice='Major finding waived. The reason is recorded with the approval history.')
+
+
+@api_view('POST')
+def cim_restore(request, deal_id, number):
+    """Bring back an earlier version's pages as a new version (every version stays; the new one needs its own approval)."""
+    from collateral import writer
+
+    deal = get_deal(request, deal_id)
+    if writer.writing(deal):
+        raise ApiError('The CIM is being written. Wait until it finishes, then restore.', status=409)
+    cim = call(cim_service.restore, deal, number, request.user)
+    audit(request, 'cim.restored', deal, {'from': number, 'version': cim.number})
+    return deal_response(deal, notice=f'Version {number} restored as version {cim.number}. Review it, then approve.')
 
 
 @api_view('GET')
@@ -172,6 +185,22 @@ def cim_version(request, deal_id, number):
                          'pages': [serialize_cim_page(p) for p in cim.pages],
                          'pptxFileId': str(cim.pptx_file_id) if cim.pptx_file_id else None,
                          'pdfFileId': str(cim.pdf_file_id) if cim.pdf_file_id else None})
+
+
+@api_view('POST')
+def cim_financials(request, deal_id):
+    """Redraw only the financial pages (and the opening page's key figures) from the approved financial review, as a new version."""
+    from collateral import writer
+
+    deal = get_deal(request, deal_id)
+    if writer.writing(deal):
+        raise ApiError('The CIM is being written. Wait until it finishes, then update the financial pages.', status=409)
+    before = cim_service.latest(deal)
+    cim, changed = call(cim_service.update_financials, deal, request.user)
+    if before is not None and cim.id == before.id:
+        return deal_response(deal, notice=f'The financial pages already show the approved figures (version {cim.number}).')
+    audit(request, 'cim.financials_updated', deal, {'version': cim.number, 'pages': changed})
+    return deal_response(deal, notice=f"Version {cim.number} has the approved figures. Updated: {', '.join(changed)}. The text of the other pages did not change; the review flags any figure in it that no longer agrees.")
 
 
 @api_view('POST')
@@ -258,6 +287,8 @@ def cim_image(request, deal_id, file_id):
     latest = cim_service.latest(deal)
     pages = list(latest.pages) if latest else []
     try:
+        if data.get('focus') and stored.category == StoredFile.Category.IMAGE:  # what stays in view when it is cropped
+            cim_images.set_focus(stored, str(data['focus']))
         cim_images.set_placement(deal, stored, data.get('use'), data.get('source'), data.get('license'), pages)
     except cim_images.ImageError as exc:
         raise ApiError(str(exc), status=exc.status)

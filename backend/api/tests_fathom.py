@@ -203,17 +203,49 @@ class FathomTest(ApiTestBase):
         self.assertEqual((deal.company_name, deal.owner_email, deal.owner_name, deal.industry, deal.broker_id),
                          ('Newco', 'nia@newco.test', 'Nia New', 'Other', self.broker.id))
         self.assertTrue(deal.interviews.exists())
-        self.assertIn('wants to sell', deal.description)
+        # The fixture's summary names no business section: the folder says where it came from and the interview's
+        # products question waits for the AI suggestions (D98).
+        self.assertEqual(deal.description, 'Created from the Fathom call "Intro - NewCo".')
+        products = deal.interviews.get().questions.get(prompt__startswith='Describe the products')
+        self.assertNotIn('business description', products.prefill_source or '')
 
-    def test_an_automatic_folder_takes_the_call_summary_as_plain_sentences(self):
-        summary = ('## Meeting Purpose\n\n[To explore selling the shop to a buyer.](https://fathom.video/share/abc?tab=summary&timestamp=12.0)'
-                   '\n\n## Key Takeaways\n\n- [**Strong repeat sales:** Store is a \\#1 seller and grows \\~40% a year.]'
-                   '(https://fathom.video/share/abc?timestamp=99.5)\n- Owner wants a partial exit.')
+    def test_an_automatic_folder_takes_only_the_business_part_of_the_call_summary(self):
+        summary = ('## Meeting Purpose\n\n[Initial call to explore a sale of NewCo.](https://fathom.video/share/abc?timestamp=1.0)'
+                   '\n\n## Key Takeaways\n\n- **Strong financials:** LTM revenue is \\~$9M.\n\n## Topics\n\n### Business Overview\n\n'
+                   '- [**Product:** High-protein overnight oatmeal, launched in 2016.](https://fathom.video/share/abc?timestamp=9.0)\n'
+                   '- **Distribution:** Sold online and in \\#1 grocery chains.\n\n### Financials & Performance\n\n- Revenue: \\~$9M.\n\n'
+                   '## Next Steps\n\n- Bea will send a questionnaire.')
         connection, _ = self.connect(autoCreate=True)
         self.deliver(connection, meeting(111, [('Nia New', 'nia@newco.test', True)], title='Intro - NewCo', summary=summary))
         deal = Deal.objects.get(id=CallRecord.objects.get(recording_id=111).deal_id)
-        self.assertEqual(deal.description, 'To explore selling the shop to a buyer. Strong repeat sales: Store is a #1 '
-                                           'seller and grows ~40% a year. Owner wants a partial exit.')
+        self.assertEqual(deal.description, 'Product: High-protein overnight oatmeal, launched in 2016. '
+                                           'Distribution: Sold online and in #1 grocery chains.')
+        products = deal.interviews.get().questions.get(prompt__startswith='Describe the products')
+        self.assertEqual(products.answer, deal.description)  # the business part answers the products question
+
+    def test_the_interview_copies_a_typed_description_but_not_the_call_placeholder(self):
+        from types import SimpleNamespace
+
+        from deals.fathom import CALL_PLACEHOLDER
+        from interviews.services import intake_answers
+
+        prompts = ['Legal name of the business', 'Describe the products and/or services offered and who buys them.']
+        typed = SimpleNamespace(website='', description='We make candles.')
+        self.assertEqual(intake_answers(typed, prompts), {1: ('We make candles.', 'From intake: business description')})
+        placeholder = SimpleNamespace(website='', description=CALL_PLACEHOLDER.format(title='Intro - NewCo'))
+        self.assertEqual(intake_answers(placeholder, prompts), {})
+
+    def test_the_business_part_of_a_summary(self):
+        from deals.fathom import business_part
+
+        self.assertEqual(business_part('## Summary\nThey make oats.'), '')
+        self.assertEqual(business_part('### Company Background\n- Family run since 1990.\n### Sale Rationale\n- Retiring.'),
+                         'Family run since 1990.')
+        self.assertEqual(business_part('### Products & Services\n- Oats.\n## Next Steps\n- Call back.'), 'Oats.')
+        self.assertEqual(business_part('### Financial Overview\n- Revenue $9M.\n### Deal Overview\n- Full sale.'), '')
+        long = business_part('### Business Overview\n' + '\n'.join(f'- Point number {i} about the oats made here.' for i in range(60)))
+        self.assertLessEqual(len(long), 1500)
+        self.assertTrue(long.endswith('made here.'))
 
     def test_import_past_calls_and_the_scheduled_sync_read_recent_meetings(self):
         from dealhack.tasks import run_due

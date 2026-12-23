@@ -7,7 +7,9 @@ from django.test import Client, TestCase, override_settings
 from accounts.models import Membership, Organization, User
 
 PASSWORD = 'long_random_password_9'
-BRAND_TEXT = {'cimNotice': 'This memorandum is confidential. It is provided for evaluating a possible purchase only.',
+BRAND_TEXT = {'cimNotice': 'This memorandum is confidential. It is provided for evaluating a possible purchase only. It may not be '
+                           'copied or shared. The information comes from the company and has not been verified; buyers rely on '
+                           'their own investigation and advisers.',
               'cimAbout': 'A business brokerage that represents owners of online and traditional companies.'}
 NEW_DEAL = {
     'companyName': 'Acme Supplies', 'brand': 'Website Closers', 'sellerName': 'Ann Owner',
@@ -17,6 +19,7 @@ NEW_DEAL = {
 }
 
 
+@override_settings(UNSPLASH_ACCESS_KEY='')  # no photo service from a test, whatever .env has; a class may set its own
 class ApiTestBase(TestCase):
     def setUp(self):
         self.media = tempfile.mkdtemp()

@@ -47,7 +47,14 @@ def pdf(*pages, font='Carlito'):
 
 
 class RenderedPageChecksTest(CimTestBase):
-    """Deterministic checks of the rendered PDF against the slide plan (no AI)."""
+    """Deterministic checks of the rendered PDF against the slide plan (no AI). How the page looks (type sizes, how full it
+    is) is checked in api.tests_cim_quality."""
+
+    def setUp(self):
+        super().setUp()
+        looks = mock.patch('collateral.visual_qa.page_checks', return_value=[])
+        looks.start()
+        self.addCleanup(looks.stop)
 
     def test_text_cut_off_at_the_slide_edge_is_critical(self):
         slides = [slide(1, frame('Alpha bravo charlie delta echo foxtrot'))]
@@ -170,6 +177,28 @@ class PrincipalEditorFlowTest(CimTestBase):
     def latest(self):
         return CimVersion.objects.order_by('-number').first()
 
+    def test_a_version_made_while_the_deal_is_read_is_never_mixed_with_the_one_before(self):
+        """The page stops asking when nothing is running; a reply with version 1's pages and version 2's review stopped it."""
+        from api import serializers
+
+        self.make_ready()
+        self.save_pages()
+        deal = Deal.objects.get(id=self.deal['_id'])
+        first = deal.cim_versions.get(number=1)
+        self.save_pages([dict(PAGES[0], body='The corrected opening.'), PAGES[1]])  # version 2 arrives after version 1 was read
+        data = serializers.serialize_cim(deal, first)
+        self.assertEqual((data['number'], data['editor']['version'], data['versions'][0]['version']), (2, 2, 2))
+
+    def test_a_version_that_became_ready_while_the_deal_is_read_is_shown_as_ready(self):
+        from api import serializers
+
+        self.make_ready()
+        self.save_pages()
+        deal = Deal.objects.get(id=self.deal['_id'])
+        read = deal.cim_versions.get(number=1)
+        read.status, read.updated_at = 'qa', read.created_at  # as it was read, just before its review ended
+        self.assertEqual(serializers.serialize_cim(deal, read)['status'], 'ready')
+
     def test_a_clean_cim_is_ready_after_the_review_and_the_deal_shows_the_editor_state(self):
         self.make_ready()
         cim = self.save_pages().json()['deal']['cim']
@@ -203,7 +232,8 @@ class PrincipalEditorFlowTest(CimTestBase):
         self.assertEqual(cim['status'], 'qa')
         self.assertEqual(cim['render']['status'], 'blocked')
         self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 409)
-        retried = self.send('post', f'{self.url}/cim/render/retry')
+        with fake_renders():
+            retried = self.send('post', f'{self.url}/cim/render/retry')
         self.assertEqual(retried.status_code, 200, retried.content)
         self.assertEqual(retried.json()['deal']['cim']['status'], 'ready')
         self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)

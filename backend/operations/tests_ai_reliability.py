@@ -111,6 +111,28 @@ class ReliabilityTest(TestCase):
         self.assertFalse(AiModel.objects.filter(provider='groq', is_active=True).exists())
 
 
+class ProviderSettingTest(TestCase):
+    """config.settings.ai_providers: a stale value inherited from a terminal (the retired groq) can't switch AI off."""
+
+    def test_retired_and_unknown_names_are_dropped(self):
+        from config.settings import ai_providers
+
+        self.assertEqual(ai_providers('openai,groq', ''), ['openai'])
+        self.assertEqual(ai_providers('mock', ''), ['mock'])
+
+    def test_with_nothing_usable_left_the_openai_key_turns_openai_on(self):
+        from config.settings import ai_providers
+
+        self.assertEqual(ai_providers('groq', 'sk-test'), ['openai'])
+        self.assertEqual(ai_providers('', 'sk-test'), ['openai'])
+
+    def test_without_a_key_nothing_usable_stays_as_set(self):
+        from config.settings import ai_providers
+
+        self.assertEqual(ai_providers('groq', ''), ['groq'])  # ordered_models then explains it
+        self.assertEqual(ai_providers('', ''), ['mock'])
+
+
 class ExtractJsonTest(TestCase):
     def test_plain_fenced_and_with_preamble(self):
         self.assertEqual(extract_json('{"a": 1}'), {'a': 1})
@@ -138,6 +160,13 @@ class RealBeforeMockRoutingTest(TestCase):
             with self.assertRaises(AiBlocked):
                 ai_complete('interview_prefill', 'prompt', use_cache=False)
         self.assertEqual(set(AiCall.objects.values_list('model__provider', flat=True)), {'openai'})
+
+    @override_settings(AI_PROVIDERS_ENABLED=['groq'])
+    def test_with_no_usable_service_the_message_names_what_the_server_sees(self):
+        with self.assertRaises(AiBlocked) as caught:
+            ai_complete('summary', 'hello', use_cache=False)
+        self.assertIn("AI_PROVIDERS_ENABLED is 'groq'", str(caught.exception))
+        self.assertIn('terminal', str(caught.exception))
 
     @override_settings(AI_PROVIDERS_ENABLED=['mock', 'nope'])
     def test_rows_without_an_adapter_are_skipped(self):

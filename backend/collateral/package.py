@@ -110,7 +110,7 @@ def package_check(deal):
 
     req('Financial review current', state['finReview']['state'] == 'current',
         'Financial review is not approved for the current financial version')
-    req('CIM approval current', state['cim']['state'] == 'current', 'CIM approval is missing or stale: rebuild and re-approve the CIM')
+    req('CIM approval current', state['cim']['state'] == 'current', 'CIM approval is missing or stale: make the CIM again (REGENERATE CIM) and approve it')
     req('Listing approval current', state['listing']['state'] == 'current', 'Listing content approval is missing or stale')
     channels = (launch.channels if launch and launch.channels else (info.channels if info else []))
     req('Approved channels', channels, 'Publication channels missing')

@@ -2,6 +2,7 @@
 kept end to end, the brand's colours in the PowerPoint, each page mapped to its slide, and no internal text or
 unconfirmed suggestions on buyer pages."""
 import io
+import json
 from unittest import mock
 
 from django.utils import timezone
@@ -78,7 +79,83 @@ class CimRevisionScopeTest(CimTestBase):
         error = cim_service.revision_problem({'pages': [{'page': 7, 'body': 'x'}]}, {1, 2})
         self.assertIn('page 7', error)
         self.assertIsNone(cim_service.revision_problem({'pages': [{'page': 2, 'body': 'x'}]}, {1, 2}))
-        self.assertIsNotNone(cim_service.revision_problem({'pages': []}, {1, 2}))
+        self.assertIsNone(cim_service.revision_problem({'pages': []}, {1, 2}))  # nothing to change on these pages
+        self.assertIsNotNone(cim_service.revision_problem({'pages': None}, {1, 2}))
+
+
+class RevisionReplyTest(CimTestBase):
+    """A page the AI wrote badly is sent back once on its own; the pages that passed are kept (D89)."""
+
+    BAD = 'Revenue reached $9.9M.'  # a figure that is not in the facts
+    FORMAL = {1: 'A formal opening.', 2: 'A formal close.'}
+
+    def revise(self, script, instruction='Use a more formal tone throughout'):
+        """Request a whole-CIM revision. script(asked pages, attempt) gives {page number: body} for each AI call."""
+        from operations.ai import MockProvider
+
+        original, calls = MockProvider.complete, []
+
+        def complete(provider, model, system, prompt, task_type, **kwargs):
+            if task_type != 'cim_revision':
+                return original(provider, model, system, prompt, task_type, **kwargs)
+            asked = json.loads(prompt.split('\n', 1)[1].split('\n\nYour previous reply')[0])['pages']
+            calls.append(asked)
+            reply = script([p['page'] for p in asked], len(calls))
+            return json.dumps({'pages': [{'page': n, 'body': body} for n, body in reply.items()]}), 10, 10
+        with mock.patch.object(MockProvider, 'complete', complete), fake_renders():
+            return self.send('post', f'{self.url}/cim/revisions', {'instruction': instruction, 'page': None}), calls
+
+    def setUp(self):
+        super().setUp()
+        self.make_ready()
+        self.save_pages()
+
+    def test_a_refused_page_is_sent_back_alone_with_the_reason(self):
+        response, calls = self.revise(lambda asked, attempt: {n: self.BAD if (n, attempt) == (2, 1) else self.FORMAL[n] for n in asked})
+        self.assertEqual(response.status_code, 200, response.content)
+        cim = response.json()['deal']['cim']
+        self.assertEqual([p['body'] for p in cim['pages']], [self.FORMAL[1], self.FORMAL[2]])
+        self.assertEqual([[p['page'] for p in asked] for asked in calls], [[1, 2], [2]])
+        self.assertIn('$9.9M', calls[1][0]['refused'])
+        self.assertEqual(response.json()['notice'], 'Revision applied as version 2.')
+
+    def test_the_good_pages_are_saved_when_one_page_fails_twice(self):
+        response, _ = self.revise(lambda asked, attempt: {n: self.BAD if n == 2 else self.FORMAL[n] for n in asked})
+        self.assertEqual(response.status_code, 200, response.content)
+        cim = response.json()['deal']['cim']
+        self.assertEqual([p['body'] for p in cim['pages']], [self.FORMAL[1], PAGES[1]['body']])
+        self.assertIn(f"Revision applied as version 2, except page 2 ({PAGES[1]['title']}): ", response.json()['notice'])
+        self.assertIn('$9.9M', response.json()['notice'])
+        finding = ReviewItem.objects.get(cim__number=2, kind='finding', message__contains='The revision')
+        self.assertEqual((finding.page_number, finding.severity, finding.status), (2, 'minor', 'open'))
+        self.assertEqual(cim['revisionRequests'][0]['status'], 'fixed')
+
+    def test_nothing_is_saved_when_every_page_fails_and_the_message_is_plain(self):
+        response, _ = self.revise(lambda asked, attempt: {n: self.BAD for n in asked})
+        self.assertEqual(response.status_code, 409)
+        error = response.json()['error']
+        self.assertTrue(error.startswith(f"Revision not applied: page 1 ({PAGES[0]['title']}): "), error)
+        self.assertNotIn('attempt(s)', error)
+        self.assertNotIn('cim_revision', error)
+        self.assertEqual(CimVersion.objects.count(), 1)
+
+    def test_a_reply_that_changes_nothing_asks_for_a_clearer_request(self):
+        for text, script in (('Tidy this up', lambda asked, attempt: {}),
+                             ('Make it better', lambda asked, attempt: {n: PAGES[n - 1]['body'] for n in asked})):
+            response, calls = self.revise(script, text)
+            self.assertEqual(response.status_code, 409)
+            self.assertIn('The AI found no text to change. Say which words or facts to change.', response.json()['error'])
+            self.assertEqual(len(calls), 1)
+        self.assertEqual(CimVersion.objects.count(), 1)
+
+    def test_the_ai_is_told_the_length_limits(self):
+        from collateral.editor import FIX_SYSTEM
+        from collateral.modules import CARD_TITLE, LIMITS_TEXT, STAT_NOTE
+
+        self.assertIn(f'a figure\'s note {STAT_NOTE}', LIMITS_TEXT)
+        self.assertIn(f'a card title {CARD_TITLE}', LIMITS_TEXT)
+        self.assertIn(LIMITS_TEXT, cim_service.REVISE_PROMPT)
+        self.assertIn(LIMITS_TEXT, FIX_SYSTEM)
 
 
 class TypedPagesTest(CimTestBase):
@@ -115,18 +192,19 @@ class TypedPagesTest(CimTestBase):
 
 
 class CimBrandAndSlidesTest(CimTestBase):
-    def slide_background(self, number):
+    def cover_colour(self, number):
+        """The colour of the cover's field: the brand's primary colour."""
         from pptx import Presentation
 
         version = CimVersion.objects.get(number=number)
         deck = Presentation(io.BytesIO(file_path(version.pptx_file).read_bytes()))
-        return str(deck.slides[0].background.fill.fore_color.rgb)
+        return str(next(s for s in deck.slides[0].shapes if s.name == 'field').fill.fore_color.rgb)
 
     def test_the_brand_colours_from_the_owner_console_reach_the_powerpoint(self):
         Organization.objects.filter(slug='website-closers').update(writing_rules={'cimTheme': {'primary': '#0A3D62', 'accent': '#C8102E'}})
         self.make_ready()
         self.save_pages()
-        self.assertEqual(self.slide_background(1), '0A3D62')
+        self.assertEqual(self.cover_colour(1), '0A3D62')
 
     def test_a_brand_colour_change_makes_the_same_pages_a_new_version(self):
         self.make_ready()
@@ -134,7 +212,7 @@ class CimBrandAndSlidesTest(CimTestBase):
         Organization.objects.filter(slug='website-closers').update(writing_rules={'cimTheme': {'primary': '#0A3D62'}})
         again = self.save_pages()
         self.assertEqual(again.json()['deal']['cim']['number'], 2)
-        self.assertEqual(self.slide_background(2), '0A3D62')
+        self.assertEqual(self.cover_colour(2), '0A3D62')
 
     def test_each_page_knows_its_slide_and_a_short_render_is_critical(self):
         self.make_ready()

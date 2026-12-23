@@ -1,6 +1,7 @@
 """Durable job lifecycle. Each job kind has a registered handler; a kind without one fails CLOSED (blocked)."""
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -17,11 +18,17 @@ log = logging.getLogger(__name__)
 STALE_AFTER = timedelta(minutes=15)
 # Every job is enqueued as it is created, so one still queued after this long lost its thread (e.g. a restart).
 QUEUED_AFTER = timedelta(minutes=2)
+# A job that failed for a passing reason (Job back to QUEUED) is tried again in its own thread after this pause (D96),
+# so a server without Celery or the scheduler (the dev server) does not leave it waiting for a retry that never comes.
+RETRY_DELAY = timedelta(minutes=1)
+# A job still queued this long was not picked up (its thread or the scheduler was lost): it is shown as failed, with
+# its last error, and Retry production (or the step's retry) runs it again. Longer than the scheduler's interval.
+LOST_AFTER = timedelta(minutes=10)
 # Jobs run again per scheduled run (they run one after another; the next run picks up the rest).
 RECOVER_LIMIT = 10
 HANDLERS = {}
 # Kinds too slow to run inside a web request (seconds to minutes: rendering, AI calls that wait out rate limits).
-SLOW_KINDS = {'cim_render', 'interview_ai', 'interview_tailoring', 'cim_write', 'cim_autodraft', 'cim_editor_review',
+SLOW_KINDS = {'research_market', 'cim_render', 'interview_ai', 'interview_tailoring', 'cim_write', 'cim_autodraft', 'cim_editor_review',
               'listing_write', 'interview_review',
               'unsplash_download', 'voice_transcribe'}  # never holds up "Use this photo" while Unsplash answers (D52)
 
@@ -66,19 +73,39 @@ def enqueue(job):
         from operations.ai import quick_calls
 
         with quick_calls():  # inside the web request: AI calls never wait out a rate limit (the server would time out)
-            return run_job.run(str(job.id))
+            status = run_job.run(str(job.id))
+        if status == Job.Status.QUEUED and getattr(settings, 'JOBS_INLINE_BACKGROUND', False):
+            _start_thread(str(job.id), retry=True)  # failed for a passing reason: tried again after RETRY_DELAY
+        return status
     transaction.on_commit(lambda: run_job.delay(str(job.id)))
     return 'queued'
 
 
-def _start_thread(job_id):
+def run_with_retries(job_id, wait=time.sleep):
+    """Run the job; while it fails for a passing reason (run_job puts it back to QUEUED), wait RETRY_DELAY and run it
+    again. run_job stops it at its attempt limit (FAILED), so this ends."""
+    status = run_job.run(job_id)
+    while status == Job.Status.QUEUED:
+        wait(RETRY_DELAY.total_seconds())
+        status = run_job.run(job_id)
+    return status
+
+
+def _start_thread(job_id, retry=False):
     def work():
         from django.db import connection
         try:
-            run_job.run(job_id)
+            if retry:
+                time.sleep(RETRY_DELAY.total_seconds())
+            run_with_retries(job_id)
         finally:
             connection.close()
     threading.Thread(target=work, name=f'job-{job_id}', daemon=True).start()
+
+
+def waiting_too_long(job, now=None):
+    """A queued job nobody picked up for LOST_AFTER (D96): shown as failed with its last error, so it can be retried."""
+    return job.status == Job.Status.QUEUED and job.updated_at < (now or timezone.now()) - LOST_AFTER
 
 
 def stalled_jobs(now):

@@ -3,6 +3,7 @@ stage and, for failed or blocked work, the reason in plain words. No percentages
 "done" only when it finished, and running work shows only the stage its checkpoint reports."""
 from datetime import timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import Job
@@ -35,6 +36,8 @@ STATE = {Job.Status.QUEUED: 'queued', Job.Status.RUNNING: 'running', Job.Status.
 def stage(job):
     """The current stage in words, from the checkpoint the job itself keeps."""
     cp = job.checkpoint if isinstance(job.checkpoint, dict) else {}
+    if job.status == Job.Status.QUEUED and job.attempts and job.error:  # failed once; its retry is due (D96)
+        return f'Trying again after a problem: {blocker(job)}'
     step = cp.get('step') or ('queued' if job.status == Job.Status.QUEUED else '')
     if step in COUNTED and cp.get('total'):
         at = min(int(cp.get('done') or 0) + 1, int(cp['total']))
@@ -62,15 +65,21 @@ def blocker(job):
     return first[:300] or 'The work stopped; open the step to try again.'
 
 
-def item(job):
+def item(job, now=None):
+    from dealhack.tasks import waiting_too_long
+
+    lost = waiting_too_long(job, now)  # queued, and nobody picked it up: shown as failed with its last error (D96)
     seconds = None
     if job.started_at:
         seconds = int(((job.finished_at or timezone.now()) - job.started_at).total_seconds())
     data = {'_id': str(job.id), 'kind': job.kind, 'label': LABELS.get(job.kind, job.kind.replace('_', ' ').capitalize()),
-            'state': STATE.get(job.status, job.status), 'stage': stage(job) if job.status in (Job.Status.QUEUED, Job.Status.RUNNING) else '',
+            'state': 'failed' if lost else STATE.get(job.status, job.status),
+            'stage': stage(job) if job.status in (Job.Status.QUEUED, Job.Status.RUNNING) and not lost else '',
             'startedAt': job.started_at.isoformat() if job.started_at else None,
             'finishedAt': job.finished_at.isoformat() if job.finished_at else None, 'seconds': seconds}
-    if job.status in (Job.Status.FAILED, Job.Status.BLOCKED):
+    if lost:
+        data['blocker'] = blocker(job) if job.error else 'It did not start (the server restarted); open the step to try again.'
+    elif job.status in (Job.Status.FAILED, Job.Status.BLOCKED):
         data['blocker'] = blocker(job)
     return data
 
@@ -78,8 +87,12 @@ def item(job):
 def deal_progress(deal, now=None):
     now = now or timezone.now()
     jobs = Job.objects.filter(deal=deal)
-    active = jobs.filter(status__in=[Job.Status.QUEUED, Job.Status.RUNNING]).order_by('created_at')
-    attention = jobs.filter(status__in=[Job.Status.FAILED, Job.Status.BLOCKED], updated_at__gte=now - ATTENTION).order_by('-updated_at')
+    from dealhack.tasks import LOST_AFTER
+
+    lost = Q(status=Job.Status.QUEUED, updated_at__lt=now - LOST_AFTER)  # nobody picked it up (D96): needs attention
+    active = jobs.filter(status__in=[Job.Status.QUEUED, Job.Status.RUNNING]).exclude(lost).order_by('created_at')
+    attention = jobs.filter((Q(status__in=[Job.Status.FAILED, Job.Status.BLOCKED]) | lost),
+                            updated_at__gte=now - ATTENTION).order_by('-updated_at')
     recent = jobs.filter(status=Job.Status.SUCCEEDED, finished_at__gte=now - RECENT).order_by('-finished_at')[:10]
-    return {'busy': active.exists(), 'active': [item(j) for j in active[:20]], 'attention': [item(j) for j in attention[:10]],
+    return {'busy': active.exists(), 'active': [item(j, now) for j in active[:20]], 'attention': [item(j, now) for j in attention[:10]],
             'recent': [item(j) for j in recent], 'checkedAt': now.isoformat()}

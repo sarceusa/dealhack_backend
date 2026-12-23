@@ -97,7 +97,7 @@ class AutoResearchTest(ApiTestBase):
         self.run_research()
         outcome, read = self.run_research()
         read.assert_not_called()
-        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry'])
+        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry', *['research_industry'] * 2])  # facts, then sales and surveys to compare
         self.assertEqual(self.deal.research_items.count(), 3)
         self.assertEqual(outcome['message'], '')  # nothing new to report
 
@@ -105,7 +105,7 @@ class AutoResearchTest(ApiTestBase):
         self.run_research(website={'findings': [], 'topics': ['natural dog treats']}, industry={'findings': []})
         _, read = self.run_research()
         read.assert_not_called()
-        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry'])
+        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry', *['research_industry'] * 2])  # facts, then sales and surveys to compare
 
     def test_a_new_website_or_industry_is_researched_again(self):
         self.run_research()
@@ -117,7 +117,7 @@ class AutoResearchTest(ApiTestBase):
         self.deal.refresh_from_db()
         self.run_research()
         self.assertEqual([task for task, _, _ in self.seen],
-                         ['research_website', 'research_industry', 'research_website', 'research_industry'])
+                         ['research_website', 'research_industry', *['research_industry'] * 2, 'research_website', 'research_industry'])
 
     def test_the_industry_search_is_always_fresh(self):
         self.run_research()
@@ -136,7 +136,7 @@ class AutoResearchTest(ApiTestBase):
         _, read = self.run_research()
         read.assert_called_once()
         self.assertEqual(set(self.deal.research_items.values_list('statement', flat=True)), {TREATS, SHIPPING, MARKET})
-        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry', 'research_website'])
+        self.assertEqual([task for task, _, _ in self.seen], ['research_website', 'research_industry', *['research_industry'] * 2, 'research_website'])
 
     def test_industry_research_that_cannot_run_is_reported_kept_facts_stay_and_it_is_tried_again(self):
         outcome, _ = self.run_research(industry=AiBlocked("OpenAI's rate limit was reached."))
@@ -200,3 +200,40 @@ class AutoResearchTest(ApiTestBase):
             self.assertTrue(auto_research.enabled())
             with override_settings(AI_RESEARCH=False):
                 self.assertFalse(auto_research.enabled())
+
+
+class ComparableTest(ApiTestBase):
+    """Figures for the market table: read on the page, or marked for the broker when the page refuses to be read."""
+    URL = 'https://trade.example/hot-drinks'
+    ROWS = [{'name': 'Hot drinks category', 'sales': '$1.9 billion', 'quote': 'Hot drinks sold $1.9 billion.'}, {'name': 'Alpine', 'sales': '$400 million', 'quote': 'Alpine took $400 million.'}]
+    TABLE = {'url': URL, 'basis': 'US retail, year to June 2030', 'source': 'Example Data', 'rows': ROWS}
+
+    def test_rows_of_a_page_that_refuses_reading_are_kept_for_the_broker_with_low_confidence(self):
+        self.sign_in()
+        deal = Deal.objects.get(id=self.create_deal()['_id'])
+        self.assertEqual(auto_research.comparable_findings([dict(self.TABLE)], [], set()), [])
+        kept = auto_research.comparable_findings([dict(self.TABLE)], [], set(), {auto_research.address(self.URL)})
+        self.assertEqual(len(kept), 2)
+        auto_research.save(deal, kept, {auto_research.address(self.URL)})
+        items = list(deal.research_items.filter(source_url=self.URL))
+        self.assertEqual({(i.confidence, i.verified_at) for i in items}, {('low', None)})
+        from collateral.market import market_of
+        from deals.research import serialize_item
+
+        self.assertTrue(serialize_item(items[0])['unread'])
+        self.assertEqual(market_of(deal), {})  # nothing reaches a CIM before a broker has ticked it
+
+    def test_a_figure_that_is_not_in_its_quote_is_dropped_even_then(self):
+        rows = [self.ROWS[0], {**self.ROWS[1], 'sales': '$450 million'}]
+        self.assertEqual(auto_research.comparable_findings([{**self.TABLE, 'rows': rows}], [], set(), {auto_research.address(self.URL)}), [])
+
+    def test_a_pdf_report_is_read(self):
+        import pymupdf
+
+        document = pymupdf.open()
+        document.new_page().insert_text((72, 72), 'Hot drinks sold $1.9 billion.')
+        with mock.patch('deals.website.fetch', return_value=('https://trade.example/report.pdf', 200, {'content-type': 'application/pdf'}, document.tobytes())), \
+                mock.patch('deals.website.robots_for', return_value=None), mock.patch('deals.website.allowed', return_value=True), mock.patch('deals.website.public_address'):
+            from deals.website import read_page
+
+            self.assertIn('$1.9 billion', read_page('https://trade.example/report.pdf')['text'])

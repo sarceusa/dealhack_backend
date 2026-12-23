@@ -57,8 +57,10 @@ class OpenAiRoutingTest(TestCase):
         self.assertGreater(call.cost_usd, 0)
 
     @override_settings(**OPENAI)
-    def test_the_cim_is_written_by_the_most_capable_model_and_reviewed_by_the_mid_one(self):
-        self.assertEqual(self.call('cim_write')[1].models(), [TOP])
+    def test_the_cims_story_and_key_pages_use_the_most_capable_model_and_the_rest_the_mid_one(self):
+        for task in ('cim_storyline', 'cim_write_key'):
+            self.assertEqual(self.call(task)[1].models(), [TOP], task)
+        self.assertEqual(self.call('cim_write')[1].models(), [MID])
         self.assertEqual(self.call('cim_editor_fix')[1].models(), [TOP])
         self.assertEqual(self.call('cim_editor_review')[1].models(), [MID])
         self.assertEqual(json.loads(self.call('cim_write')[1].requests[0].data)['reasoning_effort'], 'medium')

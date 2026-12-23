@@ -48,6 +48,17 @@ def research_item(request, deal_id, item_id):
 
 
 @api_view('POST')
+def research_market(request, deal_id):
+    """Look for published figures the market page can compare. They arrive unverified, like all research."""
+    from deals.auto_research import start_comparables
+
+    deal = get_deal(request, deal_id)
+    call(start_comparables, deal)
+    audit(request, 'research.market_search', deal, {})
+    return payload(deal, notice='Searching for comparable market figures. This takes a minute or two.')
+
+
+@api_view('POST')
 def research_review(request, deal_id):
     deal = get_deal(request, deal_id)
     research.mark_reviewed(deal, request.user)

@@ -7,6 +7,7 @@ from unittest import mock
 
 from django.utils import timezone
 
+from collateral.blocks import TEMPLATES
 from collateral import writer
 from collateral.blocks import BlockError, clean_page
 from collateral.models import CimVersion
@@ -18,131 +19,101 @@ from operations.models import AiCall, Job
 from .tests_cim import fake_renders
 from .tests_cim_outline import OutlineTestBase, deck_of
 
-NARRATIVE = ['business-overview', 'products-services', 'customers-market', 'operations-team', 'growth-opportunities',
-             'reason-for-sale-transition', 'executive-summary']  # in writing order: the executive summary last
+# In writing order: the pages in deck order, the introduction (executive summary) last.
+NARRATIVE = ['investment-highlights', 'business-overview', 'products-services', 'customers-market', 'operations-team',
+             'growth-opportunities', 'reason-for-sale-transition', 'executive-summary']
 MATERIAL = ('Revenue (2025): $1.2M. SDE (2025): $350K. Gross margin (2025): 58.3%. Asking price: $1,500,000. '
             'Founded in 2016 as an online store.')
+CARDS = [{'title': 'Online store', 'text': 'Founded in 2016 as an online store.'},
+         {'title': 'Healthy margins', 'text': 'Gross margin (2025) was 58.3%.'},
+         {'title': 'Profitable', 'text': 'Revenue (2025) reached $1.2M with SDE of $350K.'}]
 
 
-def reply(headline='A focused online retailer', paragraphs=('Sells outdoor gear online.',), bullets=(), sources=()):
-    return json.dumps({'headline': headline, 'paragraphs': list(paragraphs), 'bullets': list(bullets), 'sources': list(sources)})
+def composed(template='grid', lede='An established online store', cards=None, **extra):
+    return json.dumps({'template': template, 'lede': lede, 'headline': extra.pop('headline', ''),
+                       'paragraphs': extra.pop('paragraphs', []), 'cards': CARDS if cards is None else cards,
+                       'stats': extra.pop('stats', []), 'steps': extra.pop('steps', []), 'table': extra.pop('table', None),
+                       'takeaway': extra.pop('takeaway', {'label': 'Investment case', 'text': 'A profitable online store.'}),
+                       'sources': extra.pop('sources', [])})
+
+
+def card(text, title='A point'):
+    return [{'title': title, 'text': text}, *CARDS[1:]]
 
 
 class ReplyCheckTest(OutlineTestBase):
-    """Code checks on one reply of the writer (no database needed, but the base class sets up settings)."""
+    """Code checks on one composed reply of the writer (D85)."""
+
+    def problem(self, text, templates=('grid',), **kwargs):
+        return writer.reply_problem(text, kwargs.pop('material', MATERIAL), templates=templates, **kwargs)
 
     def test_a_usable_reply(self):
-        self.assertIsNone(writer.reply_problem(reply(), MATERIAL))
+        self.assertIsNone(self.problem(composed()))
 
-    def test_a_figure_not_in_the_inputs_is_refused(self):
-        problem = writer.reply_problem(reply(paragraphs=['Revenue reached $2.5M last year.']), MATERIAL)
-        self.assertIn('$2.5M', problem)
+    def test_a_figure_not_in_the_inputs_is_refused_in_any_module(self):
+        self.assertIn('$2.5M', self.problem(composed(cards=card('Revenue reached $2.5M last year.'))))
+        self.assertIn('$2.5M', self.problem(composed(takeaway={'label': 'Scale', 'text': 'A $2.5M business.'})))
+        stats = [{'value': '14', 'label': 'Employees', 'note': ''}, {'value': '$1.2M', 'label': 'Revenue', 'note': '2025'},
+                 {'value': '58.3%', 'label': 'Gross margin', 'note': '2025'}]
+        self.assertIn('14', self.problem(composed('stats-cards', stats=stats, cards=CARDS[:2]), ('stats-cards',)))
 
     def test_figures_written_another_way_are_accepted(self):
         text = 'Revenue reached $1.2 million with a 58% gross margin; the asking price is $1.5M. SDE was $350,000.'
-        self.assertIsNone(writer.reply_problem(reply(paragraphs=[text]), MATERIAL))
-
-    def test_plain_numbers_must_come_from_the_inputs(self):
-        self.assertIsNone(writer.reply_problem(reply(paragraphs=['Founded in 2016.']), MATERIAL))
-        self.assertIn('12', writer.reply_problem(reply(paragraphs=['The company employs 12 people.']), MATERIAL))
-        self.assertIn('12', writer.reply_problem(reply(headline='12 years of growth'), MATERIAL))
+        self.assertIsNone(self.problem(composed(cards=card(text))))
 
     def test_a_number_the_facts_write_in_words_may_be_written_in_figures(self):
-        # Seen with a real model: the facts said "Ninety days of training", the page said "90 days".
         material = 'Ninety days of training. Twenty-five retail partners. Three full-time staff. Fifteen products.'
-        text = 'The seller offers 90 days of training; 25 retail partners stock the range; 3 staff; 15 products.'
-        self.assertIsNone(writer.reply_problem(reply(paragraphs=[text]), material))
-        self.assertIn('91', writer.reply_problem(reply(paragraphs=['The seller offers 91 days of training.']), material))
+        cards = [{'title': 'Support', 'text': '90 days of training; 25 retail partners.'},
+                 {'title': 'Team', 'text': '3 full-time staff.'}, {'title': 'Range', 'text': '15 products.'}]
+        self.assertIsNone(self.problem(composed(cards=cards, takeaway=None), material=material))
+        self.assertIn('91', self.problem(composed(cards=[{'title': 'Support', 'text': '91 days of training.'}, *cards[1:]],
+                                                  takeaway=None), material=material))
 
     def test_internal_wording_is_refused(self):
         for text in ('According to the Seller Interview, sales grow.', 'The financial review shows steady results.',
                      'As an AI, I cannot confirm this.', 'The seller confirmed this answer.', 'Revenue is [TBD].'):
             with self.subTest(text=text):
-                self.assertIn('internal', writer.reply_problem(reply(paragraphs=[text]), MATERIAL))
+                self.assertIn('internal', self.problem(composed(cards=card(text))))
+        self.assertIn('internal', self.problem(composed(lede='What the seller confirmed')))
 
-    def test_text_too_long_for_the_slide_is_refused(self):
-        long = ' '.join(['Outdoor gear sells well online.'] * 90)  # about 450 words: more than a slide holds at 13 pt
-        self.assertIn('too long', writer.reply_problem(reply(paragraphs=[long]), MATERIAL))
-        medium = ' '.join(['Outdoor gear sells well online.'] * 60)  # fits the full width, not the column beside a picture
-        self.assertIsNone(writer.reply_problem(reply(paragraphs=[medium]), MATERIAL))
-        self.assertIn('too long', writer.reply_problem(reply(paragraphs=[medium]), MATERIAL, pictured=True))
+    def test_the_template_and_its_counts_follow_the_page(self):
+        self.assertIn('one of grid', self.problem(composed('flow')))
+        self.assertIn('give 3 to 6 cards', self.problem(composed(cards=CARDS[:2])))
+        self.assertIn('no steps', self.problem(composed(steps=CARDS)))
+        self.assertIn('lede', self.problem(composed(lede='')))
+        table = {'columns': ['Dimension', 'The company'], 'rows': [['Channel', 'Online store']]}
+        self.assertIn('2 to 4 columns and 2 to 7 rows', self.problem(composed('compare', table=table, cards=[]), ('compare',)))
 
-    def test_the_headline_is_one_short_line(self):
-        self.assertIn('headline', writer.reply_problem(reply(headline=''), MATERIAL))
-        self.assertIn('headline', writer.reply_problem(reply(headline='A very long headline ' * 8), MATERIAL))
-        # Models count words, not characters (seen: 110 characters, then 103 after being told): the limit is given in
-        # words too, in the instructions and in the refusal the retry passes on.
-        self.assertIn('12 words', writer.SYSTEM)
-        # Seen with a real model: bullets that repeat the paragraph above them on half the pages.
-        self.assertIn('never repeat the paragraphs as bullets', writer.SYSTEM)
-        self.assertIn('about 12 words', writer.reply_problem(reply(headline='A very long headline ' * 8), MATERIAL))
+    def test_text_too_long_for_its_card_is_refused(self):
+        long = ' '.join(['Outdoor gear sells well online.'] * 60)
+        self.assertIn('too long for the slide', self.problem(composed(cards=card(long))))
+
+    def test_the_introduction_has_a_short_headline_and_opens_with_the_presenter(self):
+        intro = dict(paragraphs=['Website Closers presents Acme Supplies, an online store founded in 2016.'],
+                     headline='An established online store', cards=[{'title': t, 'text': 'Repeat customers return.'} for t in ('Loyal buyers', 'Own brand', 'Light workload')],
+                     stats=[{'value': '2016', 'label': 'Founded'}, {'value': 'Online', 'label': 'Store'}, {'value': 'Repeat', 'label': 'Customers'}], takeaway=None)
+        self.assertIsNone(self.problem(composed('feature', **intro), ('feature',), presenter='Website Closers'))
+        self.assertIn('about 12 words', self.problem(composed('feature', **{**intro, 'headline': 'A long headline ' * 9}),
+                                                     ('feature',)))
+        self.assertIn('presents', self.problem(composed('feature', **{**intro, 'paragraphs': ['An online store.']}),
+                                               ('feature',), presenter='Website Closers'))
 
     def test_a_reply_that_is_not_the_expected_json_is_refused(self):
-        for text in ('Not JSON at all', json.dumps({'headline': 'x'}), json.dumps({'headline': 'x', 'paragraphs': []})):
+        for text in ('Not JSON at all', json.dumps({'headline': 'x'}), json.dumps({'template': 'grid'})):
             with self.subTest(text=text):
-                self.assertIsNotNone(writer.reply_problem(text, MATERIAL))
+                self.assertIsNotNone(self.problem(text))
 
-    def test_the_reply_is_tidied_into_a_headline_and_page_text(self):
-        parsed = writer.parse_reply(reply(headline='**Loyal customers.**', paragraphs=['First point.', ' ', 'Second point.'],
-                                          bullets=['- Repeat buyers', '• Low returns']))
-        self.assertEqual(parsed['headline'], 'Loyal customers')
-        self.assertEqual(parsed['body'], 'First point.\n\nSecond point.\n\n• Repeat buyers\n• Low returns')
-        # A headline cut short (as the mock cuts a long first sentence) never ends on a comma or the like.
-        for cut in ('Eleven products, four lanterns,', 'Eleven products, four lanterns;', 'Eleven products, four lanterns: ',
-                    'Eleven products, four lanterns —'):
-            with self.subTest(cut=cut):
-                self.assertEqual(writer.parse_reply(reply(headline=cut))['headline'], 'Eleven products, four lanterns')
+    def test_the_reply_is_tidied_into_the_page_text(self):
+        parsed = writer.parse_reply(composed(lede='**In‑house** design.', cards=[
+            {'title': '**Loyal customers.**', 'text': 'A two‐year warranty. About 38% of revenue.'}]))
+        self.assertEqual(parsed['lede'], 'In-house design')
+        self.assertEqual(parsed['modules']['cards'], [{'title': 'Loyal customers', 'text': 'A two-year warranty. About 38% of revenue.'}])
+        self.assertEqual(parsed['body'], '## Cards\n• Loyal customers: A two-year warranty. About 38% of revenue.\n\n'
+                                         '## Takeaway\nInvestment case: A profitable online store.')
 
-
-    def test_typographic_hyphens_and_spaces_become_plain_ones(self):
-        # Models write non-breaking hyphens and narrow or non-breaking spaces; pages keep plain characters, which every
-        # font has and which edit, search and check like the facts.
-        parsed = writer.parse_reply(reply(headline='In‑house design and a 48,000‑subscriber list',
-                                          paragraphs=['A two‐year warranty. About 38% of revenue.'],
-                                          bullets=['Non‑stop support']))
-        self.assertEqual(parsed['headline'], 'In-house design and a 48,000-subscriber list')
-        self.assertEqual(parsed['body'], 'A two-year warranty. About 38% of revenue.\n\n• Non-stop support')
-
-
-class StructuredReplyTest(OutlineTestBase):
-    """Investment-bank pages (D79): numbered points on the highlights and growth pages, the Executive Summary's
-    snapshot rows, both checked like the text."""
-
-    POINTS = [{'title': 'Repeat customers', 'text': 'Founded in 2016 as an online store with a loyal base.'},
-              {'title': 'Healthy margins', 'text': 'Gross margin (2025) was 58.3%.'},
-              {'title': 'Room to grow', 'text': 'Revenue (2025) reached $1.2M with SDE of $350K.'}]
-
-    def points_reply(self, points=None, headline='Three reasons to own the business'):
-        return json.dumps({'headline': headline, 'paragraphs': [], 'points': self.POINTS if points is None else points,
-                           'sources': []})
-
-    def test_a_points_reply_becomes_numbered_points(self):
-        self.assertIsNone(writer.reply_problem(self.points_reply(), MATERIAL, points=True))
-        parsed = writer.parse_reply(self.points_reply(), points=True)
-        self.assertEqual(parsed['points'], self.POINTS)
-        self.assertEqual(parsed['body'].split('\n')[0], '• Repeat customers: Founded in 2016 as an online store with a loyal base.')
-
-    def test_points_are_checked_like_text(self):
-        bad = [*self.POINTS[:2], {'title': 'Fast growth', 'text': 'Revenue doubled to $2.5M.'}]
-        self.assertIn('$2.5M', writer.reply_problem(self.points_reply(bad), MATERIAL, points=True))
-        self.assertIn('three to six', writer.reply_problem(self.points_reply(self.POINTS[:2]), MATERIAL, points=True))
-        long = [*self.POINTS[:2], {'title': 'Room to grow', 'text': ' '.join(['Outdoor gear sells well online.'] * 40)}]
-        self.assertIn('too long', writer.reply_problem(self.points_reply(long), MATERIAL, points=True))
-        internal = [*self.POINTS[:2], {'title': 'Seller confirmed', 'text': 'The seller confirmed this answer.'}]
-        self.assertIn('internal', writer.reply_problem(self.points_reply(internal), MATERIAL, points=True))
-
-    def test_snapshot_rows_are_short_facts_from_the_inputs(self):
-        good = json.dumps({'headline': 'An online outdoor retailer', 'paragraphs': ['Sells outdoor gear online.'],
-                           'snapshot': [{'label': 'Founded', 'value': '2016'}, {'label': 'Model', 'value': 'Online store'}]})
-        self.assertIsNone(writer.reply_problem(good, MATERIAL, snapshot=True))
-        self.assertEqual(writer.parse_reply(good)['snapshot'], [['Founded', '2016'], ['Model', 'Online store']])
-        invented = json.dumps({'headline': 'An online outdoor retailer', 'paragraphs': ['Sells outdoor gear online.'],
-                               'snapshot': [{'label': 'Employees', 'value': '14'}]})
-        self.assertIn('14', writer.reply_problem(invented, MATERIAL, snapshot=True))
-
-    def test_the_instructions_ask_for_an_investment_bank_page(self):
-        for words in ('presents', '"points"', '"snapshot"', 'three to six', 'past tense', 'missing, unknown or unspecified',
-                      'page.focus'):
+    def test_the_instructions_ask_for_a_composed_investment_bank_page(self):
+        for words in ('presents', 'page.templates', '"takeaway"', '"lede"', 'past tense', 'missing, unknown or unspecified',
+                      'page.focus', 'never a wall of text'):
             self.assertIn(words, writer.SYSTEM)
 
 
@@ -163,6 +134,10 @@ class WriterTestBase(OutlineTestBase):
     def deal_row_now(self):
         return Deal.objects.get(id=self.deal['_id'])
 
+    def findings(self):
+        return [(f['severity'], f['status'], f['message'][:160]) for f in
+                self.client.get(self.url).json()['deal']['cim']['findings'] if f['status'] == 'open']
+
     def pages(self, cim):
         return {p['key']: p for p in cim['pages']}
 
@@ -176,23 +151,28 @@ class WriterTestBase(OutlineTestBase):
         return seen, mock.patch.object(MockProvider, 'complete', complete)
 
 
+WRITING = ('cim_write', 'cim_write_key')  # the pages a buyer decides on use the stronger tier (D88)
+
+
 class WriterTest(WriterTestBase):
-    def test_each_narrative_page_gets_a_headline_and_written_text(self):
+    def test_each_narrative_page_is_composed_with_a_template_and_a_lede(self):
         self.make_ready()
         cim = self.draft()
         pages = self.pages(cim)
         for key in NARRATIVE:
             with self.subTest(key=key):
-                self.assertTrue(pages[key]['headline'], pages[key])
-                if key in writer.POINT_PAGES:  # numbered points (D79), shown as cards
-                    self.assertGreaterEqual(len(pages[key]['points']), 3)
-                else:
-                    self.assertNotIn('•', pages[key]['body'])  # prose, not "• question: answer" lines
+                # a page with a picture placed is a photo page (D85)
+                self.assertIn(pages[key]['template'], TEMPLATES, pages[key])
+                self.assertTrue(pages[key]['lede'], pages[key])
+        self.assertEqual(pages['executive-summary']['template'], 'feature')
+        self.assertTrue(pages['executive-summary']['headline'])
+        self.assertIn('## ', pages['business-overview']['body'])  # cards or steps, not a wall of text
         self.assertIn('Founded in 2016 as an online store', pages['business-overview']['body'])
-        for key in ('financial-summary', 'profit-and-loss', 'deal-summary', 'qa-about-the-business'):
+        for key in ('financial-summary', 'revenue-and-margins', 'profit-and-loss', 'qa-about-the-business'):
             self.assertFalse(pages[key].get('headline'), key)  # figures and the appendix are not written by the AI
-        calls = AiCall.objects.filter(task_type='cim_write', deal_id=self.deal['_id'])
+        calls = AiCall.objects.filter(task_type__in=WRITING, deal_id=self.deal['_id'])
         self.assertEqual(calls.count(), len(NARRATIVE))
+        self.assertEqual(AiCall.objects.filter(task_type='cim_storyline', deal_id=self.deal['_id']).count(), 1)
         job = Job.objects.get(kind='cim_write', deal_id=self.deal['_id'])
         self.assertEqual(job.checkpoint['written'], NARRATIVE)
         self.assertEqual([f for f in cim['findings'] if 'AI writer' in f['message']], [])
@@ -202,7 +182,7 @@ class WriterTest(WriterTestBase):
         seen, patch = self.capture()
         with patch:
             self.draft()
-        prompts = {json.loads(p.split('\n', 1)[1])['page']['title']: p for t, p in seen if t == 'cim_write'}
+        prompts = {json.loads(p.split('\n', 1)[1])['page']['title']: p for t, p in seen if t in WRITING}
         self.assertEqual(len(prompts), len(NARRATIVE))
         self.assertFalse([t for t, p in prompts.items() if 'AI GUESS' in p])  # an unconfirmed suggestion
         self.assertIn('Campers and hikers across the US.', prompts['Customers & Market'])
@@ -227,25 +207,27 @@ class WriterTest(WriterTestBase):
         self.assertEqual(stored['customers-market']['research_item_ids'], [str(verified.id)])
         self.assertEqual(pages['customers-market']['researchItemIds'], [str(verified.id)])
         self.assertIn('Camping participation keeps rising.', pages['customers-market']['body'])
-        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200, self.findings())
 
-    def test_growth_is_numbered_points_and_the_summary_opens_with_the_brand_and_its_snapshot(self):
+    def test_growth_is_numbered_cards_and_the_introduction_opens_with_the_brand_beside_its_figures(self):
         self.make_ready()
         seen, patch = self.capture()
         with patch:
             cim = self.draft()
         prompts = {json.loads(p.split('\n', 1)[1])['page']['title']: json.loads(p.split('\n', 1)[1]) for t, p in seen
-                   if t == 'cim_write'}
-        self.assertEqual(prompts['Growth Opportunities']['page']['format'], 'points')
+                   if t in WRITING}
+        self.assertIn('compare', prompts['Growth Opportunities']['page']['templates'])  # an initiative matrix (D88)
+        self.assertEqual(prompts['Growth Opportunities']['page']['table']['columns'][0], 'Initiative')
+        self.assertTrue(prompts['Growth Opportunities']['story']['thesis'])
         self.assertEqual(prompts['Executive Summary']['presenter'], self.deal_row_now().organization.name)
+        facts = [f['answer'] for f in prompts['Executive Summary']['facts']]
+        self.assertIn('$1,500,000', facts)  # the code's snapshot facts (the asking price) are facts of the introduction
         stored = {p.get('key'): p for p in CimVersion.objects.get(number=1).pages}
-        self.assertGreaterEqual(len(stored['growth-opportunities']['points']), 1)
-        snapshot = dict(map(tuple, stored['executive-summary']['snapshot']))
-        values = [value for _, value in stored['executive-summary']['snapshot']]
-        self.assertEqual(len(values), len(set(values)))  # no fact twice under two labels
-        self.assertEqual(snapshot['Asking price'], '$1,500,000')
-        self.assertIn('$1.2M', snapshot.values())  # the key figures come from the approved review, by code
-        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200)
+        self.assertTrue(stored['growth-opportunities']['numbered'])
+        intro = stored['executive-summary']
+        self.assertTrue(intro['body'].startswith(f'{self.deal_row_now().organization.name} presents'))
+        self.assertTrue(intro['snapshot'])  # the facts column of the opening page
+        self.assertEqual(self.send('post', f'{self.url}/cim/approve').status_code, 200, self.findings())
 
     def test_verified_market_research_gets_its_own_page_with_its_sources(self):
         self.make_ready()
@@ -261,25 +243,23 @@ class WriterTest(WriterTestBase):
         self.assertEqual(page['sources_note'], 'Sources: example-research.test; stats.example.gov')
         self.assertEqual(self.pages(cim)['industry-market']['sourcesNote'], page['sources_note'])
 
-    def test_the_headline_is_drawn_under_the_title(self):
+    def test_the_lede_is_the_slides_title_under_the_pages_topic_with_the_modules_below_it(self):
         self.make_ready()
         cim = self.draft()
         page = self.pages(cim)['business-overview']
         slide = deck_of(1).slides[page['slide']]
-        shape = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text == page['headline'])
-        run = shape.text_frame.paragraphs[0].runs[0]
-        self.assertTrue(run.font.bold)
-        self.assertEqual(run.font.size.pt, 16)
-        title = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text == page['title'])
-        body = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text == page['body'])
-        self.assertLess(title.top, shape.top)
-        self.assertLess(shape.top, body.top)  # title, then the takeaway, then the text
+        lede = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text == page['lede'])
+        topic = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.lower() == page['title'].lower())
+        first = page['body'].split('\n')[1].lstrip('• ').partition(': ')[2]  # the first card's or step's text
+        module = next(s for s in slide.shapes if s.has_text_frame and first in s.text_frame.text)
+        self.assertLess(topic.top, lede.top)
+        self.assertLess(lede.top, module.top)
 
     def test_headline_and_citations_survive_an_unchanged_save_and_a_revision(self):
         self.make_ready()
         cim = self.draft()
         sent = [{k: p[k] for k in ('title', 'body', 'key', 'section', 'layout', 'blocks', 'headline', 'researchItemIds',
-                                   'points', 'snapshot', 'sourcesNote')
+                                   'points', 'snapshot', 'sourcesNote', 'template', 'lede', 'numbered')
                  if p.get(k)} for p in cim['pages']]
         with fake_renders():
             same = self.send('patch', f'{self.url}/cim', {'pages': sent})
@@ -289,7 +269,8 @@ class WriterTest(WriterTestBase):
             revised = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'Mention the camping range', 'page': number})
         self.assertEqual(revised.status_code, 200, revised.content)
         page = self.pages(revised.json()['deal']['cim'])['products-services']
-        self.assertEqual(page['headline'], self.pages(cim)['products-services']['headline'])
+        self.assertEqual((page['template'], page['lede']), (self.pages(cim)['products-services']['template'],
+                                                             self.pages(cim)['products-services']['lede']))
         self.assertIn('Mock revision applied', page['body'])
 
 
@@ -299,16 +280,16 @@ class WriterFallbackTest(WriterTestBase):
         original = MockProvider.complete
 
         def complete(provider, model, system, prompt, task_type):
-            if task_type == 'cim_write' and '"Customers & Market"' in prompt:  # invents a figure every time
-                return reply(paragraphs=['Customers spend $9.9M a year.']), 10, 10
+            if task_type == 'cim_write' and '"title": "Customers & Market"' in prompt:  # invents a figure every time
+                return composed(cards=card('Customers spend $9.9M a year.')), 10, 10
             return original(provider, model, system, prompt, task_type)
 
         with mock.patch.object(MockProvider, 'complete', complete):
             cim = self.draft()
         pages = self.pages(cim)
-        self.assertNotIn('headline', {k: v for k, v in pages['customers-market'].items() if v})
+        self.assertFalse(pages['customers-market']['template'])
         self.assertTrue(pages['customers-market']['body'].startswith('• Campers and hikers'))  # the draft: answers only
-        self.assertTrue(pages['products-services']['headline'])  # the other pages are written
+        self.assertTrue(pages['products-services']['template'])  # the other pages are written
         found = [f for f in cim['findings'] if 'AI writer' in f['message']]
         self.assertEqual(len(found), 1, cim['findings'])
         self.assertEqual(found[0]['severity'], 'major')
@@ -326,6 +307,7 @@ class WriterFallbackTest(WriterTestBase):
         with mock.patch('collateral.writer.ai_complete', side_effect=blocked):
             cim = self.draft()
         pages = self.pages(cim)
+        # The drafts: plain answers, and the numbers page drawn from the approved figures by code.
         self.assertTrue(all(not pages[key].get('headline') for key in NARRATIVE))
         self.assertTrue(pages['business-overview']['body'].startswith('• Founded in 2016 as an online store.'))
         found = [f for f in cim['findings'] if 'AI writer' in f['message']]
@@ -361,7 +343,8 @@ class WriterJobTest(WriterTestBase):
         self.make_ready()
         cim = self.draft()
         state = cim['writer']
-        self.assertEqual((state['state'], state['done'], state['total'], state['version']), ('done', 7, 7, 1))
+        self.assertEqual((state['state'], state['done'], state['total'], state['version']),
+                         ('done', len(NARRATIVE), len(NARRATIVE), 1))
         self.assertTrue(state['finishedAt'])
 
     def test_the_automatic_first_draft_is_written_by_the_ai(self):
@@ -374,6 +357,6 @@ class WriterJobTest(WriterTestBase):
             deal = self.deal_row_now()
             self.assertIsNone(cim_service.queue_autodraft(deal))  # already queued and run by the approval
         version = CimVersion.objects.get(deal_id=self.deal['_id'])
-        headlines = [p.get('headline') for p in version.pages if p.get('key') in NARRATIVE]
-        self.assertEqual(len(headlines), len(NARRATIVE))
-        self.assertTrue(all(headlines))
+        written = [p.get('lede') for p in version.pages if p.get('key') in NARRATIVE]
+        self.assertEqual(len(written), len(NARRATIVE))
+        self.assertTrue(all(written))

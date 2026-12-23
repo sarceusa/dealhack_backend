@@ -43,6 +43,9 @@ class CimVersion(BaseModel):
     # Placed images when this version was built ([[slot, file id, sha256], ...]); a later change makes an approved
     # version out of date (deals.validity).
     images = models.JSONField(default=list, blank=True)
+    # Every rendered slide, in order: [{'file', 'page', 'kind', 'label'}] (D91), so the CIM page shows the cover, notice, contents
+    # and each continuation slide too. Empty for versions rendered before it: they show one picture a page.
+    slides = models.JSONField(default=list, blank=True)
     pptx_file = models.ForeignKey(FILE, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     pdf_file = models.ForeignKey(FILE, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     approved_by = models.ForeignKey(USER, on_delete=models.PROTECT, null=True, blank=True, related_name='+')

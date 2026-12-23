@@ -116,7 +116,8 @@ def meetings_list(request):
     booked = (MeetingBooking.objects.filter(user=request.user, status='scheduled').select_related('deal', 'call')
               .order_by('starts_at')[:300])
     return JsonResponse({'meetings': [serialize_call(r) for r in records], 'fathom': connection_status(request.user),
-                         'bookings': [bookings.serialize(b) for b in booked]})
+                         'bookings': [bookings.serialize(b) for b in booked],
+                         'skippedCalls': fathom.skipped_calls(request.user)})
 
 
 def own_call(user, record_id):

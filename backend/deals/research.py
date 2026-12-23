@@ -80,6 +80,7 @@ def serialize_item(item):
             'sourceFileId': str(item.source_file_id) if item.source_file_id else None,
             'retrievedAt': item.retrieved_at.date().isoformat() if item.retrieved_at else '',
             'verified': bool(item.verified_at),
+            'unread': item.added_by_id is None and item.confidence == 'low',  # the server could not open the page: the broker checks it there
             'status': 'Verified by broker' if item.verified_at else 'Unverified',
             'verifiedBy': (item.verified_by.full_name or item.verified_by.email) if item.verified_by else None,
             'by': (item.added_by.full_name or item.added_by.email) if item.added_by else 'AI research'}
@@ -87,10 +88,10 @@ def serialize_item(item):
 
 def auto_status(deal):
     """What the automatic research did for this deal (Deal.auto_research), for the Research & context page."""
-    from .auto_research import enabled
+    from .auto_research import comparables_state, enabled
 
     record = deal.auto_research or {}
-    return {'enabled': enabled(), 'website': record.get('website'), 'industry': record.get('industry')}
+    return {'enabled': enabled(), 'website': record.get('website'), 'industry': record.get('industry'), 'comparables': comparables_state(deal)}
 
 
 def summary(deal):

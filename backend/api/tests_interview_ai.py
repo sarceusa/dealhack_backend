@@ -249,7 +249,7 @@ class InterviewAiTest(ApiTestBase):
             with mock.patch('interviews.prefill.ai_complete', side_effect=with_check(answer_for({}))):
                 self.assertEqual(self.send('post', f'{self.url}/interview/regenerate').status_code, 200)
         self.assertEqual(self.read.call_count, 1)
-        self.assertEqual([task for task, _ in calls].count('research_industry'), 1)
+        self.assertEqual([task for task, _ in calls].count('research_industry'), 3)  # the facts, then the sales and the surveys to compare: once each
         industry = list(self.interview.questions.filter(section_title='Industry-Specific Questions'))
         self.assertEqual([(q.prompt, q.answer) for q in industry],
                          [('Which competitors do you meet most often?', 'Mostly two national brands.')])

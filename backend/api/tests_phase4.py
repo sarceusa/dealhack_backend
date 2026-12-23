@@ -437,7 +437,7 @@ class CimPhase4Test(DealTestBase):
     def test_retry_render_only_for_blocked_job(self):
         from unittest import mock
 
-        from .tests_cim import fake_render
+        from .tests_cim import fake_renders
 
         self.assertEqual(self.send('post', f'{self.url}/cim/render/retry').status_code, 404)
         self.make_ready()
@@ -445,11 +445,48 @@ class CimPhase4Test(DealTestBase):
             self.send('post', f'{self.url}/cim/draft')
         cim = self.client.get(self.url).json()['deal']['cim']
         self.assertIn(cim['render']['status'], ('blocked', 'failed'))
-        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
+        with fake_renders():
             r = self.send('post', f'{self.url}/cim/render/retry')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertIn('rendered', r.json()['notice'])
         self.assertEqual(self.send('post', f'{self.url}/cim/render/retry').status_code, 409)
+
+    def test_a_render_left_waiting_for_a_retry_shows_as_failed_and_can_be_retried(self):
+        """D96: a render that failed once (LibreOffice timed out) goes back to "queued" for a retry; when no retry comes
+        (the dev server has no scheduler, or its thread was lost), it is shown as failed with its reason, not as
+        "Waiting to start" for ever, and Retry production runs it again."""
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+
+        from operations.models import Job
+
+        from .tests_cim import fake_renders
+
+        def timeout(job):
+            raise RuntimeError('LibreOffice did not finish within 300 seconds')
+
+        self.make_ready()
+        with mock.patch.dict('dealhack.tasks.HANDLERS', {'cim_render': timeout}):
+            self.send('post', f'{self.url}/cim/draft')
+        render = self.client.get(self.url).json()['deal']['cim']['render']
+        self.assertEqual(render['status'], 'queued')  # its retry is due
+        progress = self.client.get(f'{self.url}/progress').json()
+        stage = next(a['stage'] for a in progress['active'] if a['kind'] == 'cim_render')
+        self.assertEqual(stage, 'Trying again after a problem: LibreOffice did not finish within 300 seconds')
+
+        Job.objects.filter(kind='cim_render', status='queued').update(updated_at=timezone.now() - timedelta(minutes=30))
+        render = self.client.get(self.url).json()['deal']['cim']['render']
+        self.assertEqual(render['status'], 'failed')
+        self.assertEqual(render['error'], 'LibreOffice did not finish within 300 seconds')  # no Python class name
+        progress = self.client.get(f'{self.url}/progress').json()
+        self.assertNotIn('cim_render', [a['kind'] for a in progress['active']])
+        self.assertIn('LibreOffice did not finish', ' '.join(a.get('blocker', '') for a in progress['attention']))
+        with fake_renders():
+            r = self.send('post', f'{self.url}/cim/render/retry')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn('rendered', r.json()['notice'])
 
 
 from .tests_listings import GOOD as LISTING, ListingTestBase, next_weekday  # noqa: E402

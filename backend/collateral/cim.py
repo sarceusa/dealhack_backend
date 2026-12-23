@@ -14,11 +14,13 @@ from dealhack.services.quality import enforce_publishable
 from dealhack.tasks import JobBlocked, enqueue, handler
 from deals.financials import current_review
 from deals.storage import store_bytes
-from operations.ai import AiBlocked, ai_complete
+from operations.ai import AiBlocked, AiRejected, ai_complete
 
 from .blocks import BlockError, clean_page
 from .financial_pages import FinancialPageError, mismatched as financial_mismatches, rebuild as rebuild_financial
 from .models import CimVersion, ReviewItem
+from .modules import LIMITS_TEXT
+from .outline import demo_answers
 from .pptx_builder import (RENDERER_VERSION, TEMPLATE_KEY, brand_for, brand_problems, build_pptx, layout_findings, slide_map,
                            theme_for)
 from .render import RenderUnavailable, pdf_to_pngs, pptx_to_pdf
@@ -84,6 +86,42 @@ class CimError(ValueError):
         self.status = status
 
 
+def update_financials(deal, user):
+    """(version, [what changed]): the next version with only its financial pages and key figures redrawn from the approved
+    financial review. The other pages keep their words, so no AI writes anything."""
+    from .financial_pages import approved_review, synced
+
+    cim = latest(deal)
+    if cim is None:
+        raise CimError('There is no CIM to update yet; start production first', status=409)
+    if approved_review(deal) is None:
+        raise CimError('Approve the financial review first: the CIM shows approved figures only', status=409)
+    fields = {'slide', 'design', 'render_file_id'}
+    pages, changed = synced([{k: v for k, v in page.items() if k not in fields} for page in cim.pages], deal, cim.financial_review)
+    if not changed and cim.financial_review_id == current_review(deal).id:
+        return cim, []
+    return save_pages(deal, pages, user, notes='Financial pages updated from the approved review'), changed or ['Financial review version']
+
+
+def financials_state(deal, cim):
+    """How the version's financial pages stand against the approved review: 'none' (no approved review), 'current', 'changed' (a
+    newer review was approved) or 'redraw' (the same figures, drawn by an earlier version of DealHack)."""
+    from .financial_pages import approved_review
+
+    review = approved_review(deal)
+    if review is None:
+        return 'none'
+    if cim.financial_review_id != review.id:
+        return 'changed'
+    return 'redraw' if financial_mismatches(deal, cim.pages) else 'current'
+
+
+def financials_current(deal, cim):
+    """Whether the version shows the approved review as DealHack draws it now; None while no review is approved."""
+    state = financials_state(deal, cim)
+    return None if state == 'none' else state == 'current'
+
+
 def latest(deal):
     return deal.cim_versions.order_by('-number').first()
 
@@ -115,6 +153,19 @@ def clean_pages(raw):
     return pages
 
 
+def with_exhibits(pages, interview, deal=None):
+    """The pages with the exhibits the seller's answers support (collateral.datasets), for a deck that has none yet: a new
+    CIM, and an earlier version saved or restored in this renderer. Exhibits a deck has are the broker's to edit."""
+    from .datasets import attach, has_exhibits, record_of
+    from .market import market_of
+    from .outline import _buyer_answers
+
+    if interview is None or has_exhibits(pages) or not any(p.get('key') for p in pages):
+        return pages
+    answers = [{'question': q.prompt, 'answer': q.answer} for q in _buyer_answers(interview) if q.answer]
+    return clean_pages(attach(pages, answers, record_of(pages), market_of(deal or interview.deal)))
+
+
 @transaction.atomic
 def save_pages(deal, pages, user, notes='', editor_round=0):
     """Create the next version from the pages and build its PowerPoint. Rendering runs as a job, then the Principal
@@ -133,39 +184,59 @@ def save_pages(deal, pages, user, notes='', editor_round=0):
         raise CimError(str(exc))
     review = current_review(deal)
     interview = deal.interviews.order_by('-created_at').first()
+    from .datasets import record_of, refreshed
+
+    pages, exhibit_problems = refreshed(with_exhibits(pages, interview), record_of(pages))
     interview_version = interview.versions.order_by('-number').first() if interview else None
     if review is None or interview_version is None:
         raise CimError('Enter the financials (and keep the interview) before saving CIM pages', status=409)
     previous = deal.cim_versions.select_for_update().order_by('-number')
     last = previous.first()
     from . import images as cim_images
+    from .deck import deck_findings
 
     theme, brand = theme_for(deal.organization), brand_for(deal.organization)
     # The logo key names the logo's content (brands/<org>/logo-<sha>), so a new logo is a new input.
     source = json.dumps({'pages': pages, 'review': str(review.id), 'interview': str(interview_version.id),
                          'renderer': RENDERER_VERSION, 'theme': theme, 'logo': deal.organization.logo_key or '',
-                         'brand': [brand['name'], brand['notice'], brand['about']],
+                         'brand': [brand['name'], brand['notice'], brand['about'], brand['contact'], brand['footer'],
+                                   brand['sourceNotes']],
+                         'synthetic': deal.is_synthetic,
                          'images': cim_images.signature(deal)}, sort_keys=True)
     source_hash = hashlib.sha256(source.encode()).hexdigest()
     if last and last.source_hash == source_hash and last.status in (CimVersion.Status.QA, CimVersion.Status.READY,
-                                                                    CimVersion.Status.GENERATING):
-        return last
+                                                                    CimVersion.Status.GENERATING) and not financial_mismatches(deal, last.pages):
+        return last  # (a version whose financial pages an earlier DealHack drew is drawn again, even from the same inputs)
     previous.filter(status__in=OPEN_STATES).update(status=CimVersion.Status.SUPERSEDED)
     cim = CimVersion.objects.create(
         deal=deal, number=(last.number + 1) if last else 1, status=CimVersion.Status.GENERATING,
         financial_review=review, interview_version=interview_version, template_key=TEMPLATE_KEY,
         source_hash=source_hash, pages=pages, images=[list(i) for i in cim_images.signature(deal)],
     )
-    pictures, picture_problems = cim_images.prepare(deal, pages)
-    pptx, plan = build_pptx(deal, pages, pictures, theme, brand)
+    pictures, picture_problems = cim_images.pictures_of(deal, pages)
+    pptx, plan = build_pptx(deal, pages, {'deck': pictures}, theme, brand)
     slides = slide_map(plan)
-    cim.pages = [dict(page, slide=slides[number]) for number, page in enumerate(pages, start=1)]
+    hidden = cim_images.unshown(deal, pages, pictures, plan)  # placed pictures the deck leaves out, and why (D94)
+    cim.pages = [dict(page, slide=slides[number], design=plan[slides[number]]['design'], unshown=hidden.get(number, []))
+                 for number, page in enumerate(pages, start=1)]
     cim.pptx_file = store_bytes(deal, pptx, f'{deal.code}_CIM_v{cim.number}.pptx', 'cim_pptx', PPTX_MIME, user)
-    findings = [(page, message, ReviewItem.CheckType.VISUAL) for page, message in layout_findings(plan) + picture_problems]
-    findings += [(None, message, ReviewItem.CheckType.EDITORIAL) for message in brand_problems(brand)]
-    for page, message, check in findings:
+    major = ReviewItem.Severity.MAJOR
+    findings = [(page, message, ReviewItem.CheckType.VISUAL, major if 'would pass for' not in message else ReviewItem.Severity.MINOR)
+                for page, message in layout_findings(plan) + picture_problems]
+    findings += [(page, f'Page {page}: {message}', ReviewItem.CheckType.FINANCIAL, major) for page, message in exhibit_problems]
+    findings += [(page, f"Picture {item['name']} is not shown: {item['reason']}.", ReviewItem.CheckType.VISUAL, major)
+                 for page, items in hidden.items() for item in items]
+    findings += [(page, message, ReviewItem.CheckType.VISUAL, ReviewItem.Severity.MINOR) for page, message in deck_findings(plan)]
+    findings += [(None, message, ReviewItem.CheckType.EDITORIAL, severity) for severity, message in brand_problems(brand)]
+    demo = 0 if deal.is_synthetic else demo_answers(deal)
+    if demo:
+        findings.append((None, f'{demo} interview answer{"s are" if demo > 1 else " is"} labelled as demonstration data, so this CIM '
+                               'cannot present them as facts about a real company. Replace them with the seller\'s own answers, or tick '
+                               '"Demonstration deal" in the deal intake, then press REGENERATE CIM.',
+                         ReviewItem.CheckType.EDITORIAL, ReviewItem.Severity.CRITICAL))
+    for page, message, check, severity in findings:
         ReviewItem.objects.create(deal=deal, cim=cim, page_number=page, kind=ReviewItem.Kind.FINDING, check_type=check,
-                                  severity=ReviewItem.Severity.MAJOR, message=message, created_by=None)
+                                  severity=severity, message=message, created_by=None)
     cim.status = CimVersion.Status.QA
     cim.save()
     if deal.stage in ('intake', 'interview'):
@@ -203,11 +274,13 @@ def render(job):
         # Slide 0 is the cover. Each page records its first slide (page['slide']); versions built before the slide
         # map have one slide per page, so page n is slide n.
         expected = job.checkpoint.get('slides') or len(pages) + 1
+        info = job.checkpoint.get('slideInfo') or []
+        stored = [store_bytes(deal, png, f'{deal.code}_CIM_v{cim.number}_s{index + 1}.png', 'cim_page', 'image/png') for index, png in enumerate(images)]
+        cim.slides = [{'file': str(f.id), **slide_entry(info, pages, index, deal)} for index, f in enumerate(stored)]
         for number, page in enumerate(pages, start=1):
             slide = page.get('slide', number)
-            if slide < len(images):
-                image = store_bytes(deal, images[slide], f'{deal.code}_CIM_v{cim.number}_p{number}.png', 'cim_page', 'image/png')
-                page['render_file_id'] = str(image.id)
+            if slide < len(stored):
+                page['render_file_id'] = str(stored[slide].id)
         if len(images) != expected:
             ReviewItem.objects.create(deal=deal, cim=cim, kind=ReviewItem.Kind.FINDING, check_type=ReviewItem.CheckType.VISUAL,
                                       severity=ReviewItem.Severity.CRITICAL,
@@ -220,7 +293,39 @@ def render(job):
     return {**job.checkpoint, 'pdf': str(cim.pdf_file_id), 'images': len(images)}
 
 
+SLIDE_LABELS = {'cover': 'Cover', 'notice': 'Important Notice', 'contents': 'Contents', 'divider': 'Section'}
+
+
+def slide_entry(info, pages, index, deal):
+    """{'page', 'kind', 'label'} of one rendered slide, from the plan the render was checked against."""
+    spec = info[index] if index < len(info) else {}
+    kind, number = spec.get('kind') or 'content', spec.get('page')
+    if kind == 'about':
+        return {'page': None, 'kind': kind, 'label': f'About {deal.organization.name}'}
+    if not number or number > len(pages):
+        return {'page': None, 'kind': kind, 'label': SLIDE_LABELS.get(kind, f'Slide {index + 1}')}
+    page = pages[number - 1]
+    if page.get('section') == 'Appendix':
+        appendix = [i for i, s in enumerate(info) if s.get('page') and s['page'] <= len(pages) and pages[s['page'] - 1].get('section') == 'Appendix']
+        return {'page': number, 'kind': 'appendix', 'label': f'Appendix {appendix.index(index) + 1} of {len(appendix)}' if index in appendix else 'Appendix'}
+    before = info[index - 1].get('page') if index else None
+    return {'page': number, 'kind': kind, 'label': (page.get('title') or 'Page') + (' (continued)' if before == number else '')}
+
+
+def _lost(job):
+    from dealhack.tasks import waiting_too_long
+
+    return waiting_too_long(job)
+
+
 def _job_state(job):
+    from dealhack.tasks import waiting_too_long
+
+    if waiting_too_long(job):  # queued, and its retry never came (D96): failed, with the reason, for Retry production
+        from operations.progress import blocker
+
+        return {'status': 'failed', 'error': blocker(job) if job.error else 'It did not start (the server restarted).',
+                'attempts': job.attempts, 'escalated': False}
     # Retries are capped (Job.max_attempts, 3 by default); a failed or blocked job after that is escalated.
     escalated = job.status in ('failed', 'blocked') and job.attempts >= min(job.max_attempts or 3, 3)
     return {'status': job.status, 'error': job.error or '', 'attempts': job.attempts, 'escalated': escalated}
@@ -237,7 +342,7 @@ def render_state(cim):
     if job is None:
         return {'status': 'none', 'error': '', 'attempts': 0, 'escalated': False}
     review = job_for(cim) if job.status == Job.Status.SUCCEEDED else None
-    if review is not None and review.status in (Job.Status.BLOCKED, Job.Status.FAILED):
+    if review is not None and (review.status in (Job.Status.BLOCKED, Job.Status.FAILED) or _lost(review)):
         return {**_job_state(review), 'step': 'editor'}
     return _job_state(job)
 
@@ -250,9 +355,9 @@ def _is_page_number(value):
 
 def revision_problem(data, allowed):
     """Why an editor reply is unusable, or None. A reply is {"pages": [{"page": n, "body": "..."}]}, naming only
-    pages in `allowed`, each once, none empty."""
-    if not isinstance(data, dict) or not isinstance(data.get('pages'), list) or not data['pages']:
-        return 'expected {"pages": [{"page": n, "body": "..."}]} with at least one page'
+    pages in `allowed`, each once, none empty. No pages at all means there is nothing to change on them."""
+    if not isinstance(data, dict) or not isinstance(data.get('pages'), list):
+        return 'expected {"pages": [{"page": n, "body": "..."}]}'
     seen = set()
     for entry in data['pages']:
         if not isinstance(entry, dict) or not _is_page_number(entry.get('page')) or not isinstance(entry.get('body'), str):
@@ -341,10 +446,31 @@ def revision_error(item):
     return (job.error if job and job.error else 'the AI step could not run').rstrip('.')
 
 
+def revision_notice(item):
+    """What the broker is told about an applied revision: the version it made and the pages that could not be changed."""
+    from operations.models import Job
+
+    job = Job.objects.filter(idempotency_key=f'cim-revision:{item.id}').first()
+    done = (job.checkpoint or {}) if job else {}
+    if not done.get('new_version'):
+        return 'Revision applied as a new version.'
+    left = done.get('not_changed') or []
+    return f"Revision applied as version {done['new_version']}" + (f", except {'; '.join(left)}." if left else '.')
+
+
 SCOPE_PROMPT = ('Choose the CIM pages this instruction changes. Return JSON {"pages": [n, ...]} only, '
                 'using the page numbers given.')
 REVISE_PROMPT = ('Revise these CIM pages as the instruction asks. Return JSON {"pages": [{"page": n, "body": "..."}]} '
-                 'with only the pages you changed. Keep every figure exactly as written and add no new facts.')
+                 'with only the pages you changed. Do what the instruction asks and leave the rest of the page as it is. New '
+                 'content comes only from the page\'s "facts" (a fact marked as an estimate is attributed to management); every '
+                 'figure is written exactly as given. A page '
+                 'whose body has "## Cards", "## Figures", "## Steps", "## Timeline", "## Chart", "## Table" or "## Takeaway" '
+                 'lines keeps that form: one "• Title: text" line per card, step or milestone, "• value | label | note" per '
+                 'figure, "• label | value" per chart item, "| a | b |" per table row and "Label: text" for the takeaway. '
+                 'Keep about the same length: the page must still fit its slide. ' + LIMITS_TEXT + ' When a page has "refused", '
+                 'that is why your last text for it could not be used: write it again without that problem. When nothing on '
+                 'these pages needs the change, return {"pages": []}.')
+NO_CHANGE = 'The AI found no text to change. Say which words or facts to change'
 
 
 def _scope(item, pages, deal, job):
@@ -359,39 +485,94 @@ def _scope(item, pages, deal, job):
 
 
 def _rewrite(item, pages, numbers, deal, job):
-    prompt = REVISE_PROMPT + '\n' + json.dumps({'instruction': item.message, 'pages': [
-        {'page': n, 'title': pages[n - 1].get('title', ''), 'body': pages[n - 1].get('body', '')} for n in numbers]})
-    text = ai_complete('cim_revision', prompt, deal=deal, job=job, agent='editor', confidential=True,
-                       validate=_checker(revision_problem, set(numbers)))
-    return {entry['page']: entry['body'] for entry in json.loads(text)['pages']}
+    """({page number: body}, {page number: why it was refused}) for a few pages. The pages of a reply are checked one by one:
+    those that pass are kept, and the refused ones are sent back once on their own, each with its reason."""
+    from .editor import page_facts, revision_fit
+    from .writer import _reason
+
+    facts = page_facts(deal, [(n, pages[n - 1]) for n in numbers])
+    fit = revision_fit(deal, pages, numbers, item.message)
+    good, refused = {}, {}
+
+    def ask(asked):
+        shape = _checker(revision_problem, set(asked))
+        prompt = REVISE_PROMPT + '\n' + json.dumps({'instruction': item.message, 'pages': [
+            {'page': n, 'title': pages[n - 1].get('title', ''), 'body': pages[n - 1].get('body', ''),
+             **({'facts': facts[n]} if facts.get(n) else {}), **({'refused': refused[n]} if n in refused else {})}
+            for n in asked]}, ensure_ascii=False)
+
+        def check(reply):
+            problem = shape(reply)
+            if problem:
+                return problem
+            problems = []
+            for entry in json.loads(reply)['pages']:
+                number, why = entry['page'], fit({'pages': [entry]})
+                if why:
+                    problems.append(why)
+                    if number not in good:
+                        refused[number] = re.sub(rf'^page {number}\b:?\s*', '', why)
+                else:
+                    good[number] = entry['body']
+                    refused.pop(number, None)
+            return '; '.join(problems) or None
+        ai_complete('cim_revision', prompt, deal=deal, job=job, agent='editor', confidential=True, validate=check)
+
+    try:
+        ask(numbers)
+    except AiRejected as exc:
+        if not good and not refused:  # no reply could be read
+            refused.update({n: _reason(exc) for n in numbers})
+        if refused:
+            try:
+                ask(sorted(refused))
+            except AiBlocked:  # refused again, or no more calls now: these pages stay as they are
+                pass
+    return good, refused
 
 
 @handler('cim_revision')
 def revise(job):
     """Targeted change (OM-08). A request for one page rewrites that page; a whole-CIM request lets the editor
     pick the affected pages, rewritten a few at a time. It always builds on the latest version, so a request
-    queued before other edits never undoes them. Only page text changes: titles, layouts and blocks stay."""
+    queued before other edits never undoes them. Only page text changes: titles, layouts and blocks stay. A page the AI
+    could not write well stays as it is and is named; the others are still applied."""
+    from .writer import _reason
+
     item = ReviewItem.objects.select_related('deal').get(id=job.checkpoint['review_item_id'])
     if item.status != ReviewItem.Status.OPEN:
         return {**job.checkpoint, 'skipped': item.status}
     deal = item.deal
     cim = latest(deal)
     pages = [dict(p) for p in cim.pages]
+
+    def named(number, why):
+        return f"page {number} ({pages[number - 1].get('title') or 'untitled'}): {why.rstrip('.')}"
     try:
         if item.page_number and not 1 <= item.page_number <= len(pages):
             raise AiBlocked(f'page {item.page_number} is no longer in the CIM (version {cim.number} has {len(pages)} pages)')
         targets = [item.page_number] if item.page_number else _scope(item, pages, deal, job)
-        changes = {}
+        changes, refused = {}, {}
         for start in range(0, len(targets), REVISION_CHUNK):
-            changes.update(_rewrite(item, pages, targets[start:start + REVISION_CHUNK], deal, job))
+            good, bad = _rewrite(item, pages, targets[start:start + REVISION_CHUNK], deal, job)
+            changes.update(good)
+            refused.update(bad)
+        changes = {n: body for n, body in changes.items() if body.strip() != (pages[n - 1].get('body') or '').strip()}
+        left = [named(n, refused[n]) for n in sorted(refused)]
+        if not changes:
+            raise AiBlocked('; '.join(left) if left else NO_CHANGE)
     except AiBlocked as exc:  # not applied: shown as such, and the broker can send the request again
         ReviewItem.objects.filter(id=item.id).update(status=ReviewItem.Status.REJECTED)
-        raise JobBlocked(str(exc))
+        raise JobBlocked(_reason(exc))
     for number, body in changes.items():
         pages[number - 1]['body'] = body
     new = save_pages(deal, pages, None, notes=f'Revision: {item.message[:200]}')
+    for number in sorted(refused):
+        ReviewItem.objects.create(deal=deal, cim=new, kind=ReviewItem.Kind.FINDING, severity=ReviewItem.Severity.MINOR,
+                                  check_type=ReviewItem.CheckType.EDITORIAL, page_number=number,
+                                  message=f'The revision "{item.message[:200]}" was not applied to {named(number, refused[number])}.')
     ReviewItem.objects.filter(id=item.id).update(status=ReviewItem.Status.FIXED)
-    return {**job.checkpoint, 'new_version': new.number, 'pages': sorted(changes)}
+    return {**job.checkpoint, 'new_version': new.number, 'pages': sorted(changes), 'not_changed': left}
 
 
 # ---- QA waivers ------------------------------------------------------------------------------
@@ -420,6 +601,21 @@ def waive_finding(deal, finding_id, reason, user):
     return item
 
 
+@transaction.atomic
+def restore(deal, number, user):
+    """A new version with an earlier version's pages. Nothing is overwritten: the earlier version and every version since
+    stay, an approved one included, and the new version is rendered, reviewed and approved like any other."""
+    source = deal.cim_versions.filter(number=number).first()
+    if source is None:
+        raise CimError('That CIM version does not exist', status=404)
+    current = latest(deal)
+    if current.id == source.id:
+        raise CimError(f'Version {number} is already the latest version', status=409)
+    fields = {'slide', 'design', 'render_file_id'}
+    pages = [{k: v for k, v in page.items() if k not in fields} for page in source.pages]
+    return save_pages(deal, pages, user, notes=f'Restored from version {number}')
+
+
 # ---- approval ----------------------------------------------------------------------------------
 
 @transaction.atomic
@@ -437,8 +633,8 @@ def approve(deal, user, readiness):
         raise CimError('Financials changed after this version was built. Save the pages again to rebuild.', status=409)
     stale = financial_mismatches(deal, cim.pages)
     if stale:
-        raise CimError(f'The financial pages ({", ".join(f"page {n}" for n in stale)}) do not match the approved financial '
-                       'review. Save the pages again to rebuild their figures.', status=409)
+        raise CimError(f'The financial pages ({", ".join(f"page {n}" for n in stale)}) were drawn by an earlier version of DealHack. '
+                       'Press Update financial pages to draw them again from the approved figures.', status=409)
     from django.core.exceptions import ValidationError
 
     try:
@@ -492,7 +688,8 @@ def queue_autodraft(deal):
 
 def draft_pages(plan):
     """The page fields of a composition plan (its reasons and source counts stay out of the CIM)."""
-    fields = ('key', 'title', 'section', 'layout', 'body', 'blocks', 'points', 'snapshot', 'sources_note')
+    fields = ('key', 'title', 'section', 'layout', 'body', 'blocks', 'points', 'snapshot', 'sources_note', 'template',
+              'lede', 'numbered', 'estimates', 'footnote')
     return [{k: p[k] for k in fields if k in p} for p in plan['pages']]
 
 
@@ -519,9 +716,11 @@ def retry_render(deal):
         raise CimError('There is no CIM version to render', status=404)
     job = Job.objects.filter(idempotency_key=f'cim-render:{cim.id}').first()
     review = job_for(cim) if job is not None and job.status == Job.Status.SUCCEEDED else None
-    if review is not None and review.status in (Job.Status.BLOCKED, Job.Status.FAILED):
+    if review is not None and (review.status in (Job.Status.BLOCKED, Job.Status.FAILED) or _lost(review)):
         job = review
-    if job is None or job.status not in (Job.Status.BLOCKED, Job.Status.FAILED):
+    from dealhack.tasks import waiting_too_long
+
+    if job is None or (job.status not in (Job.Status.BLOCKED, Job.Status.FAILED) and not waiting_too_long(job)):
         raise CimError('The latest version is not blocked or failed; nothing to retry', status=409)
     if cim.status not in (CimVersion.Status.QA,):
         raise CimError(f'Version {cim.number} is {cim.status}; only a version waiting for its PDF can be re-rendered', status=409)

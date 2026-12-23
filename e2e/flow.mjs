@@ -181,6 +181,106 @@ await open(ID, 'step=3');
 await pillIs('CIM Ready for Review', 60);
 check('the page title is EDIT & DOWNLOAD CIM', await js(`[...document.querySelectorAll('h3')].some(h=>h.textContent==='EDIT & DOWNLOAD CIM')`));
 await shot('5_cim_ready.png');
+// one button: with no request waiting, REGENERATE CIM makes the whole CIM again (after a confirmation)
+const wasVersion = ready.cim.number;
+check('there is one button to make the CIM again', !await js(`!!${buttonWith('Rebuild CIM')}`) && await until(enabled(button('REGENERATE CIM')), 30));
+await click(button('REGENERATE CIM'));
+check('it asks before making the whole CIM again', dialogs.some(d => d.startsWith(`Make the whole CIM again as version ${wasVersion + 1}`)), dialogs.join(' | '));
+const again = await waitDeal(ID, d => d.cim.writer?.state === 'done' && d.cim.writer.startedAt !== ready.cim.writer?.startedAt
+  && d.cim.status === 'ready', 900);
+check('the CIM is made again, or the page says nothing changed', !!again && (again.cim.number > wasVersion || again.cim.writer.unchanged),
+  JSON.stringify({before: wasVersion, after: again?.cim?.number, unchanged: again?.cim?.writer?.unchanged}));
+await open(ID, 'step=3');
+await until(enabled(button('REGENERATE CIM')), 60);
+await shot('5b_cim_again.png');
+// the figures behind an exhibit are corrected in the page editor; what is worked out from them follows on the slide (D90)
+const mixPages = (await dealNow(ID)).cim.pages;  // (thin topics share a page, so the products may have none of their own)
+const mixAt = Math.max(mixPages.findIndex(p => p.key === 'products-services'), mixPages.findIndex(p => p.section === 'Company Overview'));
+mixPages[mixAt].blocks = [{type: 'exhibit', role: 'mix', source: 'interview', title: 'Share of sales by product', data: {unit: '% of sales', items: [{label: 'Tents', value: 60}, {label: 'Stoves', value: 40}]}}];
+check('an exhibit is saved with its page', (await api('PATCH', `/deals/${ID}/cim`, {pages: mixPages})).status === 200);
+await waitDeal(ID, d => d.cim.status === 'ready', 900);
+await open(ID, 'step=3');
+await until(`document.querySelectorAll('.cim-thumb').length>3`, 60);  // the CIM opens on its cover, which is edited elsewhere
+await click(`[...document.querySelectorAll('.cim-thumb')].find(b=>!/Cover|Important Notice|Contents/.test(b.textContent))`);
+await until(enabled(buttonWith('Edit text')), 60);
+await click(buttonWith('Edit text'));
+const share = row => `document.querySelector('.exhibit-edit input[aria-label="Share of sales by product, % of sales, row ${row}"]')`;
+for (let i = 0; i < 25 && !await until(`!!${share(1)}`, 1); i++) await click(`document.querySelector('.page-edit-nav button[aria-label="Next page"]')`);
+check('the page editor shows the figures behind an exhibit', await js(`${share(1)}?.value`) === '60');
+await typeInto(share(1), '');
+check('a figure left empty stops the save', await until(`(document.querySelector('.modal-note')?.textContent||'').includes('needs a number')`, 5));
+await typeInto(share(1), '55'); await typeInto(share(2), '45');
+await shot('5c_exhibit_edit.png');
+await until(enabled(button('Save as new version')), 10);
+await click(button('Save as new version'));
+const mixed = await waitDeal(ID, d => d.cim.status === 'ready' && d.cim.pages.some(p => p.blocks?.some(b => b.role === 'mix' && b.data.items[0].value === 55)), 900);
+check('the corrected figure is in the new version', !!mixed);
+await open(ID, 'step=3');
+await until(enabled(button('REGENERATE CIM')), 60);
+// a picture is uploaded, placed on the cover, then replaced by another; each time a new version is built and the earlier one stays (D91)
+const upload = async (name, colour) => js(`(async()=>{const c=document.createElement('canvas');c.width=1800;c.height=1100;const g=c.getContext('2d');g.fillStyle='${colour}';g.fillRect(0,0,1800,1100);
+  g.fillStyle='#fff';for(let i=0;i<9;i++)g.fillRect(120+i*180,200+i*60,120,420);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.9));const f=new FormData();f.append('file',new File([b],'${name}',{type:'image/jpeg'}));f.append('category','image');
+  const r=await fetch('/api/deals/${ID}/files',{method:'POST',body:f,headers:{...${CSRF}}});return r.status})()`);
+const choose = async (expr, value) => js(`(()=>{const e=${expr};if(!e)return false;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(e,'${value}');e.dispatchEvent(new Event('change',{bubbles:true}));return true})()`);
+const coverOf = d => d.files.find(f => f.cimUse === 'cover')?.name;
+let versionBefore = (await dealNow(ID)).cim.number;
+for (const [name, colour] of [['tent.jpg', '#2f5d50'], ['stove.jpg', '#8a4b2a']]) {
+  check(`${name} uploads`, [200, 201].includes(await upload(name, colour)));
+  await open(ID, 'step=3');
+  await until(enabled(button('Images')), 60);
+  await click(button('Images'));
+  const row = `[...document.querySelectorAll('.img-row')].find(r=>r.textContent.includes('${name}'))`;
+  await until(`!!${row}`, 20);
+  await choose(`${row}.querySelectorAll('select')[0]`, 'cover'); await sleep(200);
+  await choose(`${row}.querySelector('select[aria-label="Image source"]')`, 'company_supplied'); await sleep(200);
+  await click(`[...${row}.querySelectorAll('button')].find(b=>b.textContent.trim()==='Save')`);
+  check(`${name} is the cover picture`, coverOf(await waitDeal(ID, d => coverOf(d) === name, 20) || {files: []}) === name);
+  await until(enabled(buttonWith('Apply images')), 20);
+  await click(buttonWith('Apply images'));
+  const withPicture = await waitDeal(ID, d => d.cim.number > versionBefore && d.cim.status === 'ready', 900);
+  check(`${name} is in a new version`, !!withPicture && withPicture.cim.imagesCurrent !== false, `v${withPicture?.cim.number}`);
+  versionBefore = withPicture?.cim.number || versionBefore;
+}
+await open(ID, 'step=3'); await shot('5d_picture_replaced.png');
+
+// a financial figure is corrected in the financial review, never on the page; then only the financial pages are drawn again (D91)
+const beforeFin = (await dealNow(ID)).cim;
+const finAt = beforeFin.pages.findIndex(p => p.key === 'financial-summary');
+// the rail shows every slide: the cover, notice and contents first, then each page and the appendix (D91)
+check('the viewer lists every slide, the cover first', await until(`document.querySelectorAll('.cim-thumb').length===${beforeFin.slides.length}`, 30)
+  && await js(`document.querySelector('.cim-thumb small')?.textContent||''`) === '1. Cover', `${await js(`document.querySelectorAll('.cim-thumb').length`)} of ${beforeFin.slides.length}`);
+await click(`document.querySelectorAll('.cim-thumb')[0]`);
+check('the cover is shown with where it is edited', await until(`(document.querySelector('.cim-pager span')?.textContent||'').startsWith('Slide 1 of')&&!!document.querySelector('.cim-slide-hint')`, 10));
+await shot('5e0_cover_slide.png');
+const finSlide = beforeFin.slides.findIndex(s => s.page === finAt + 1);
+await click(`document.querySelectorAll('.cim-thumb')[${finSlide}]`);
+check('a financial page offers Edit figures', await until(enabled(buttonWith('Edit figures')), 20));
+await shot('5e_financial_page.png');
+await click(buttonWith('Edit figures'));
+check('Edit figures opens the financial review', await until(`location.search.includes('view=financials')&&!!document.querySelector('.fin-review, .fin-check')`, 30));
+const rows = (await dealNow(ID)).financials.map(r => ({...r, brokerVerified: true, ...(Number(r.year) === 2025 ? {revenue: 1952000, grossProfit: 1191200, cogs: 760800, sde: 571000, ebitda: 477220} : {})}));
+const changed = await api('PATCH', `/deals/${ID}/financials`, {financials: rows});
+check('the corrected figures are saved', changed.status === 200, JSON.stringify(changed.body?.error || ''));
+const again2 = await api('POST', `/deals/${ID}/financials/approve`, {acknowledgeNewer: true});
+check('the corrected figures are approved', again2.status === 200, JSON.stringify(again2.body?.error || ''));
+await open(ID, 'step=3');
+check('the CIM says its figures are older', await until(`document.body.innerText.includes('The approved financials changed after this version')`, 30));
+check('it cannot be approved with old figures', (await api('POST', `/deals/${ID}/cim/approve`, {})).status === 409);
+await until(enabled(button('Update financial pages')), 30);
+await click(button('Update financial pages'));
+const fresh = await waitDeal(ID, d => d.cim.number > beforeFin.number && d.cim.status === 'ready', 900);
+const bodies = cim => Object.fromEntries(cim.pages.filter(p => !['executive-summary'].includes(p.key) && !p.blocks?.some(b => b.source === 'financials')).map(p => [p.key, p.body]));
+check('the new figures are in a new version', JSON.stringify(fresh?.cim.pages[finAt].blocks || '').includes('$1.9M') || JSON.stringify(fresh?.cim.pages[finAt].blocks || '').includes('1952000'), `v${fresh?.cim.number}`);
+check('no other page changed its text', JSON.stringify(bodies(fresh.cim)) === JSON.stringify(bodies(beforeFin)));
+check('every earlier version is kept', fresh.cim.versions.length === fresh.cim.number && fresh.cim.versions.every(v => v.pptxFileId), `${fresh.cim.versions.length} of ${fresh.cim.number}`);
+await open(ID, 'step=3'); await shot('5f_financials_updated.png');
+
+// the files a broker downloads are the PowerPoint, the PDF and the brokerage's own quality report and source list
+const starts = async id => js(`(async()=>{const r=await fetch('/api/deals/${ID}/files/${id}');const b=new Uint8Array(await r.arrayBuffer());return r.status+' '+b.length+' '+String.fromCharCode(...b.slice(0,4))})()`);
+check('the PowerPoint downloads', /^200 \d{5,} PK/.test(await starts(fresh.cim.pptxFileId)), await starts(fresh.cim.pptxFileId));
+check('the PDF downloads', /^200 \d{5,} %PDF/.test(await starts(fresh.cim.pdfFileId)), await starts(fresh.cim.pdfFileId));
+check('the quality report and the source list download', (await starts(fresh.cim.quality?.reportFileId)).startsWith('200') && (await starts(fresh.cim.quality?.sourcesFileId)).startsWith('200'));
+await until(enabled(button('REGENERATE CIM')), 60);
 for (let i = 0; i < 30; i++) {  // the broker reads each major finding and waives it with a reason
   if (await js(`!!${buttonWith('Show all')}`)) await click(buttonWith('Show all'));
   if (!await js(`!!document.querySelector('.qa-waive')`)) break;

@@ -51,6 +51,8 @@ class Deal(BaseModel):
     reported_earnings = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
     sba_status = models.CharField(max_length=20, choices=SbaStatus.choices, default=SbaStatus.UNKNOWN)
     code_name = models.CharField(max_length=80, null=True, blank=True)
+    # A demonstration deal with made-up figures: its CIM says so on the cover and every page, and it cannot be launched.
+    is_synthetic = models.BooleanField(default=False)
     descriptor = models.CharField(max_length=200, blank=True, default='')  # anonymous one-line description for listings
     anonymity_terms = models.JSONField(default=list, blank=True)
     # Research review (prototype researchReviewed): bound to a fingerprint of the research inputs.
@@ -94,6 +96,8 @@ class StoredFileCategory(models.TextChoices):
     CIM_PPTX = 'cim_pptx', 'CIM PPTX'
     CIM_PDF = 'cim_pdf', 'CIM PDF'
     CIM_PAGE = 'cim_page', 'CIM page preview'
+    CIM_SOURCES = 'cim_sources', 'CIM source manifest'
+    CIM_REPORT = 'cim_report', 'CIM quality report'
     LISTING = 'listing', 'Listing'
     ADMIN_FORM = 'admin_form', 'Admin form'
     QA_PACK = 'qa_pack', 'Buyer Q&A pack'

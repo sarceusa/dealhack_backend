@@ -10,8 +10,10 @@ import re
 
 from interviews.blocks import CHART_TYPES
 
-LAYOUTS = ('text', 'text-image', 'kpis', 'table', 'chart', 'divider', 'notice', 'contents', 'qa')
-BLOCK_TYPES = ('text', 'bullets', 'kpis', 'table', 'chart', 'image', 'qa')
+LAYOUTS = ('text', 'text-image', 'kpis', 'table', 'chart', 'charts', 'bridge', 'divider', 'notice', 'contents', 'qa')
+# The financial pages also draw a waterfall (an earnings bridge); an interview chart has only the interview's types.
+PAGE_CHART_TYPES = (*CHART_TYPES, 'waterfall')
+BLOCK_TYPES = ('text', 'bullets', 'kpis', 'table', 'chart', 'image', 'qa', 'exhibit')
 SOURCES = ('financials', 'interview', 'research', 'broker')
 FORMATS = ('money', 'percent', 'number')
 KEY_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,59}$')
@@ -104,8 +106,8 @@ def clean_block(block, where):
             rows.append(cells + [''] * (len(columns) - len(cells)))
         out.update(columns=columns, rows=rows)
     elif kind == 'chart':
-        if block.get('chartType') not in CHART_TYPES:
-            raise BlockError(f'{where}: chartType must be one of {", ".join(CHART_TYPES)}')
+        if block.get('chartType') not in PAGE_CHART_TYPES:
+            raise BlockError(f'{where}: chartType must be one of {", ".join(PAGE_CHART_TYPES)}')
         categories = [_text(c, 40, f'{where} category', required=True)
                       for c in _list(block.get('categories'), 24, f'{where} categories')]
         series = []
@@ -119,6 +121,11 @@ def clean_block(block, where):
         if not categories or not series:
             raise BlockError(f'{where}: a chart needs at least one category and one series')
         out.update(chartType=block['chartType'], categories=categories, series=series)
+        if block['chartType'] == 'waterfall':  # which columns are totals (they start at zero), not steps
+            totals = _list(block.get('totals') or [], 24, f'{where} totals')
+            if any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(categories) for i in totals):
+                raise BlockError(f'{where}: totals must be positions of the chart\'s columns')
+            out['totals'] = totals
         if block.get('format') not in (None, ''):
             if block['format'] not in FORMATS:
                 raise BlockError(f'{where}: format must be one of {", ".join(FORMATS)}')
@@ -127,6 +134,16 @@ def clean_block(block, where):
             if not CURRENCY_RE.match(str(block['currency'])):
                 raise BlockError(f'{where}: currency must be a three-letter code such as USD')
             out['currency'] = block['currency']
+    elif kind == 'exhibit':  # figures as data (collateral.datasets), drawn by the page's design
+        from . import datasets
+
+        problem = datasets.check(block.get('role'), block.get('data'))
+        if problem:
+            raise BlockError(f'{where}: this exhibit {problem}' if not problem.startswith('role') else f'{where}: {problem}')
+        out.update(role=block['role'], data=datasets.canonical(block['data']))
+        note = ' '.join(_text(block.get('note'), 400, f'{where} note').split())
+        if note:
+            out['note'] = note
     elif kind == 'qa':
         items = []
         for entry in _list(block.get('items'), MAX_QA, f'{where} items'):
@@ -161,6 +178,9 @@ def _citations(raw, where):
 MAX_POINTS, MAX_POINT_TITLE, MAX_POINT_TEXT = 6, 120, 700
 MAX_SNAPSHOT, MAX_SNAPSHOT_CELL = 9, 120
 MAX_SOURCES_NOTE = 300
+# A composed page (D85): its template, the lede under its title, and whether its cards are numbered.
+TEMPLATES = ('feature', 'grid', 'stats-cards', 'flow', 'compare', 'photo-cards', 'highlights', 'timeline', 'chart', 'beside', 'chain')
+MAX_LEDE, MAX_FOOTNOTE = 200, 700
 
 
 def clean_page(page, number):
@@ -217,6 +237,21 @@ def clean_page(page, number):
     note = ' '.join(_text(page.get('sources_note', page.get('sourcesNote')), MAX_SOURCES_NOTE, f'{where} sources').split())
     if note:
         out['sources_note'] = note
+    template = str(page.get('template') or '').strip()
+    if template:
+        if template not in TEMPLATES:
+            raise BlockError(f'{where}: template must be one of {", ".join(TEMPLATES)}')
+        out['template'] = template
+        if page.get('numbered') is True:
+            out['numbered'] = True
+        if page.get('estimates') is True:  # its operating figures are management's own: the slide says so once, at its foot
+            out['estimates'] = True
+    lede = ' '.join(_text(page.get('lede'), MAX_LEDE, f'{where} lede').split())
+    if lede:
+        out['lede'] = lede
+    footnote = ' '.join(_text(page.get('footnote'), MAX_FOOTNOTE, f'{where} footnote').split())
+    if footnote:
+        out['footnote'] = footnote
     if not (out['title'] or out['body'] or out.get('blocks') or out.get('points')):
         return None
     return out
@@ -225,6 +260,10 @@ def clean_page(page, number):
 def block_lines(block):
     """Plain-text lines for a block, used by the text renderer until each layout draws its blocks natively."""
     kind = block['type']
+    if kind == 'exhibit':
+        from . import datasets
+
+        return datasets.lines(block)
     lines = [block['title']] if block.get('title') else []
     if kind == 'text':
         lines.append(block['text'])

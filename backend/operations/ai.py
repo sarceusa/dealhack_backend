@@ -97,29 +97,115 @@ def extract_json(text):
 
 # ---- providers ---------------------------------------------------------------------------------
 
+def _mock_story(data):
+    """A storyline made only of the request's own facts: the first facts as the thesis and highlights, and one fact per
+    page as its message."""
+    facts = data.get('facts') or []
+    lines = [' '.join(str(f['answer']).split()) for f in facts] or [str(data.get('company', {}).get('description') or '')]
+    first = [re.split(r'(?<=[.!?])\s+', line)[0].rstrip('.!?') for line in lines]
+    first = [' '.join(f.split()[:25]) for f in first if f.strip()] or [str(data.get('company', {}).get('name') or 'The company')]
+    messages = {}
+    for page in data.get('pages') or []:
+        own = next((f for f, line in zip(facts, first) if f['page'] == page['key']), None)
+        if own is not None:
+            messages[page['key']] = ' '.join(first[facts.index(own)].split()[:14])
+    chosen = (first * 5)[:5]
+    return {'thesis': f"{'. '.join(first[:2])}.",
+            'highlights': [{'title': ' '.join(f.split()[:5]), 'evidence': f} for f in chosen], 'messages': messages}
+
+
 def _mock_page(data):
-    """A CIM page made only of its own facts (collateral.writer's request): the answers and research, or for the
-    Executive Summary the company description and the headlines of the pages before it, within the word limit. The
-    headline is the first sentence. Nothing is invented, so the writer's checks pass."""
+    """A composed CIM page made only of its own facts (collateral.writer's request, D85): the answers and research, or
+    for the introduction the company description and the pages before it. Figures for tiles come from the request's
+    figures ("Revenue (2025): $1.2M"). The template is the first the page allows that the facts can fill. Nothing is
+    invented, so the writer's checks pass."""
     texts = [f['answer'] for f in data.get('facts', [])] + [r['text'] for r in data.get('research', [])]
     if not texts:
         texts = [data.get('company', {}).get('description', '')] + [p['headline'] for p in data.get('pages', [])]
-    words, paragraphs = data['page'].get('maxWords', 200), []
-    for text in (' '.join(str(t).split()) for t in texts):
-        left = words - sum(len(p.split()) for p in paragraphs)
-        if text and left > 0:
-            paragraphs.append(' '.join(text.split()[:left]))
+    sentences = [s for t in texts for s in re.split(r'(?<=[.!?])\s+', ' '.join(str(t).split())) if s.strip()]
     title = data['page']['title']
-    first = re.split(r'(?<=[.!?])\s', paragraphs[0])[0].rstrip('.!?') if paragraphs else title
-    headline = first if len(first) <= 100 else first[:100].rsplit(' ', 1)[0]
-    reply = {'headline': headline or title, 'paragraphs': paragraphs or [title], 'bullets': [],
-             'sources': [r['id'] for r in data.get('research', [])]}
-    if data['page'].get('format') == 'points':  # numbered points made of the facts, three at least
-        sentences = [s for t in texts for s in re.split(r'(?<=[.!?])\s+', ' '.join(str(t).split())) if s]
-        sentences = (sentences or [title]) * 3
-        reply['points'] = [{'title': ' '.join(s.rstrip('.!?').split()[:6]),
-                            'text': ' '.join(s.split()[:data['page'].get('wordsPerPoint', 30)])} for s in sentences[:3]]
-        reply['paragraphs'] = []
+    sentences = sentences or [title]
+    figures = []
+    for line in data.get('figures', []):
+        label, _, value = str(line).rpartition(': ')
+        name, _, note = label.partition(' (')
+        if value and len(value) <= 18:
+            figures.append({'value': value, 'label': ' '.join(name.split()[:4]), 'note': note.rstrip(')')})
+    templates, limits = data['page'].get('templates') or ['grid'], data['page'].get('limits') or {}
+
+    whole = ' '.join(sentences)
+    dated = [(m.group(0), s) for s in sentences for m in [re.search(r'\b(?:19|20)\d{2}\b', s)] if m]
+    shares = re.findall(r'([A-Za-z][A-Za-z /-]{2,38}?)\s*[:,]?\s*(\d{1,3}(?:\.\d+)?%)', whole)
+    columns = (data['page'].get('table') or {}).get('columns') or ['Area', 'Detail']
+
+    def fits(template):
+        need = limits.get(template, {})
+        if template == 'stats-cards':
+            return len(figures) >= (need.get('stats') or [0])[0]
+        if template == 'timeline':
+            return len({y for y, _ in dated}) >= 3
+        if template == 'chart':
+            return len(shares) >= 2
+        return template != 'compare' or len(sentences) >= 2
+
+    template = next((t for t in templates if fits(t)), templates[0])
+    need = limits.get(template, {})
+    words = need.get('wordsPerCard') or 30
+
+    def cards(low_high):
+        low, high = low_high
+        chosen = (sentences * max(1, high))[:max(low, min(high, len(sentences)))]
+        return [{'title': ' '.join(s.rstrip('.!?').split()[:5]), 'text': ' '.join(s.split()[:words])} for s in chosen]
+
+    from collateral.writer import ATTRIBUTION
+
+    lede = ' '.join(next((s for s in sentences if not ATTRIBUTION.search(s)), title).rstrip('.!?').split()[:12])
+    reply = {'template': template, 'headline': '', 'lede': lede, 'paragraphs': [], 'cards': [], 'stats': [],
+             'steps': [], 'timeline': [], 'chart': None, 'table': None, 'takeaway': None, 'sources': [r['id'] for r in data.get('research', [])]}
+    if template == 'feature':
+        paragraphs, left = [], 140
+        for text in (' '.join(str(t).split()) for t in texts):
+            if text and left > 0 and len(paragraphs) < (need.get('paragraphs') or [1, 3])[1]:
+                paragraphs.append(' '.join(text.split()[:left]))
+                left -= len(paragraphs[-1].split())
+        presenter = data.get('presenter')
+        if presenter and paragraphs:
+            paragraphs[0] = f"{presenter} presents {data['company'].get('name', '')}. {paragraphs[0]}"
+        reply.update(headline=' '.join(sentences[0].rstrip('.!?').split()[:12]), paragraphs=paragraphs or [title],
+                     stats=figures[:4], cards=cards(need['cards']) if need.get('cards') else [])
+    elif template == 'chain':
+        reply['steps'] = [{'title': ' '.join(s.rstrip('.!?').split()[:2]), 'text': ' '.join(s.split()[:9])} for s in (sentences * 5)[:(need.get('steps') or [4, 5])[1]]]
+    elif template == 'stats-cards':
+        low, high = need.get('stats') or [3, 4]
+        reply['stats'] = figures[:high]
+        if (need.get('cards') or [0, 0])[1]:
+            reply['cards'] = cards([max(1, (need.get('cards') or [2, 3])[0]), (need.get('cards') or [2, 3])[1]])
+    elif template == 'highlights':
+        reply['cards'] = cards(need.get('cards') or [5, 7])
+        reply['stats'] = figures[:(need.get('stats') or [0, 0])[1]]
+    elif template == 'timeline':
+        seen, rows = set(), []
+        for year, sentence in sorted(dated):
+            if year not in seen:
+                seen.add(year)
+                rows.append({'title': year, 'text': ' '.join(sentence.split()[:20])})
+        reply['timeline'] = rows[:7]
+        reply['cards'] = cards(need.get('cards') or [2, 3])
+    elif template == 'chart':
+        reply['chart'] = {'title': title, 'items': [{'label': label.strip(' :,'), 'value': value} for label, value in shares[:6]]}
+        reply['cards'] = cards(need.get('cards') or [2, 3])
+    elif template == 'compare':
+        width = max(0, len(columns) - 2)
+        reply['table'] = {'columns': columns, 'rows': [[' '.join(s.rstrip('.!?').split()[:4]), ' '.join(s.split()[:14])] + [
+            ' '.join(sentences[-1].split()[:14])] * width for s in (sentences * 4)[:4]]}
+        if columns[-1] == 'When':  # the growth table's last column takes only these words
+            for row, when in zip(reply['table']['rows'], ('Now', 'Now to next', 'Next', 'Later')):
+                row[-1] = when
+    elif template == 'flow':
+        reply['steps'] = [{'title': c['title'], 'text': ' '.join(c['text'].split()[:20])}
+                          for c in cards(need.get('steps') or [3, 5])]
+    else:
+        reply['cards'] = cards(need.get('cards') or [3, 6])
     return reply
 
 
@@ -265,10 +351,12 @@ class MockProvider:
             text = json.dumps({'pages': [p['page'] for p in data['pages']]})
         elif task_type == 'cim_revision':
             data = json.loads(prompt.split('\n', 1)[1])
-            text = json.dumps({'pages': [{'page': p['page'], 'body': f"{p['body']}\n\n[Mock revision applied: {data['instruction']}]"}
+            text = json.dumps({'pages': [{'page': p['page'], 'body': f"{p['body']}\n\n(Mock revision applied: {data['instruction']})"}
                                          for p in data['pages']]})
-        elif task_type == 'cim_write':
+        elif task_type in ('cim_write', 'cim_write_key'):
             text = json.dumps(_mock_page(json.loads(prompt.split('\n', 1)[1])))
+        elif task_type == 'cim_storyline':
+            text = json.dumps(_mock_story(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'interview_edit':
             text = json.dumps(_mock_edit(json.loads(prompt.split('\n', 1)[1])))
         elif task_type == 'listing_write':
@@ -372,11 +460,12 @@ class OpenAIProvider:
     MAX_WAITS = 3
     # Output tokens per task; reasoning counts against them too.
     MAX_TOKENS = {'interview_tailoring': 3600, 'interview_prefill': 9000, 'cim_revision': 18000, 'cim_revision_scope': 1200,
-                  'research_website': 7500, 'research_industry': 9000, 'cim_write': 9000, 'interview_edit': 9000,
+                  'research_website': 7500, 'research_industry': 9000, 'cim_write': 9000, 'cim_write_key': 9000,
+                  'cim_storyline': 6000, 'interview_edit': 9000,
                   'cim_editor_review': 7500, 'cim_editor_fix': 10500, 'listing_write': 12000, 'listing_edit': 7500,
                   'qa_draft': 9000, 'financial_extract': 7500,
                   'interview_editor_review': 6000, 'cim_image_review': 6000}
-    EFFORT = {'cim_write': 'medium', 'cim_editor_fix': 'medium', 'cim_revision': 'medium'}
+    EFFORT = {'cim_storyline': 'medium', 'cim_write_key': 'medium', 'cim_write': 'medium', 'cim_editor_fix': 'medium', 'cim_revision': 'medium'}
 
     def complete(self, model, system, prompt, task_type, images=None):
         if not settings.OPENAI_API_KEY:
@@ -530,8 +619,8 @@ PROVIDERS = {'mock': MockProvider, 'anthropic': AnthropicProvider, 'openai': Ope
 WEB_SEARCH_PROVIDERS = {'openai', 'mock'}
 # The quality a task asks for (AiModel.benchmarks scores): writing and fixing the CIM take the most capable model, its
 # reviews the mid one; everything else the cheapest. When no enabled model reaches it, the best there is runs the task.
-TASK_MIN_SCORE = {'deal_chat': 0.88, 'cim_write': 0.95, 'cim_editor_fix': 0.95, 'cim_revision': 0.95, 'cim_editor_review': 0.88,
-                  'cim_image_review': 0.88}
+TASK_MIN_SCORE = {'deal_chat': 0.88, 'cim_storyline': 0.95, 'cim_write_key': 0.95, 'cim_write': 0.88, 'cim_editor_fix': 0.95,
+                  'cim_revision': 0.95, 'cim_editor_review': 0.88, 'cim_image_review': 0.88}
 
 
 # ---- routing -----------------------------------------------------------------------------------
@@ -585,8 +674,10 @@ def ordered_models(task_type, confidential, min_score, min_tier, max_tier, promp
     """All compliant models, cheapest tier first (escalation order); with images, only models that can see them."""
     pool = candidates(task_type, confidential, min_tier, max_tier, prompt_tokens, images)
     if not any(p in PROVIDERS for p in settings.AI_PROVIDERS_ENABLED):
-        raise AiBlocked('No AI service is set up on this server: set AI_PROVIDERS_ENABLED=openai (with OPENAI_API_KEY) '
-                        'and restart the server.')
+        seen = ','.join(settings.AI_PROVIDERS_ENABLED) or 'empty'
+        raise AiBlocked(f"No AI service is set up on this server: its AI_PROVIDERS_ENABLED is '{seen}'. Set "
+                        'AI_PROVIDERS_ENABLED=openai (with OPENAI_API_KEY) and restart the server from a new terminal: '
+                        'a value set in the terminal that started it overrides .env.')
     wanted = max(min_score, TASK_MIN_SCORE.get(task_type, 0.0))
     if wanted > min_score:
         try:
@@ -699,12 +790,14 @@ def _check_soft_limit(deal):
 
 def ai_complete(task_type, prompt, *, system='', deal=None, job=None, agent='production', confidential=True,
                 min_score=0.0, min_tier='local', max_tier='premium', validate=None, use_cache=True, is_development=False,
-                images=None):
+                images=None, avoid=()):
     """Return the text of the first acceptable result. validate(text) -> error string or None. images: PNG bytes
-    the model looks at with the prompt; only models that support images are used (vision_available)."""
+    the model looks at with the prompt; only models that support images are used (vision_available). avoid: ids of models
+    used only when no other compliant one is left (a reviewer other than the model that wrote the text)."""
     images = list(images or [])
     prompt_tokens = max(1, (len(prompt) + len(system)) // 4) + IMAGE_TOKENS * len(images)
     models = ordered_models(task_type, confidential, min_score, min_tier, max_tier, prompt_tokens, images=bool(images))
+    models = [m for m in models if m.id not in avoid] + [m for m in models if m.id in avoid]
     seen = ''.join(hashlib.sha256(image).hexdigest() for image in images)  # a different picture is a different request
     organization = deal.organization if deal else None
     errors = []

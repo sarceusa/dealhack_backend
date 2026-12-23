@@ -6,11 +6,11 @@ event; changing the time sends the same event again with a higher SEQUENCE, and 
 Every booking is a Fathom meeting (D71, D76): it needs the broker's Fathom connection and the Zoom, Google Meet or
 Teams link the broker pasted (Fathom cannot make a call room: it records calls on those services). The broker is sent a
 copy of the invitation (the calendar Fathom watches), and when Fathom's recording arrives it is joined to the booking
-(same broker, the seller among the attendees, started from 30 minutes before the start to the end) and filed to the
-booking's deal."""
+(same broker, started from 30 minutes before the start to the end, and the seller among the attendees or the call held
+on the booking's meeting link, D95) and filed to the booking's deal."""
 import re
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -136,6 +136,27 @@ def fathom_link(link):
     return any(host == h or host.endswith('.' + h) for h in FATHOM_HOSTS)
 
 
+def meeting_key(link):
+    """The meeting a call link opens (D95): the Zoom meeting number, the Google Meet code or the Teams meeting path;
+    '' when the link names none. Fathom gives the link a call was held on, so a booked call is known by it even when
+    the seller is missing from the calendar event Fathom recorded from."""
+    try:
+        parts = urlsplit(str(link or '').strip())
+    except ValueError:
+        return ''
+    host, path = (parts.hostname or '').lower(), unquote(parts.path or '')
+    if host == 'zoom.us' or host.endswith('.zoom.us'):
+        found = re.search(r'/(?:j|w|s|wc/join|wc)/(\d{9,12})(?:/|$)', path)
+        return f'zoom:{found[1]}' if found else ''
+    if host == 'meet.google.com':
+        found = re.match(r'^/([a-z]{3}-[a-z]{4}-[a-z]{3})(?:/|$)', path.lower())
+        return f'meet:{found[1]}' if found else ''
+    if host in ('teams.microsoft.com', 'teams.live.com'):
+        path = path.rstrip('/')
+        return f'teams:{path.lower()}' if path.count('/') >= 2 else ''
+    return ''
+
+
 def _brand(booking):
     if booking.deal_id:
         return booking.deal.organization.name
@@ -252,9 +273,11 @@ def _emails(record):
     return {str(i.get('email') or '').lower() for i in record.invitees or []}
 
 
-def _fits(booking, record):
+def _fits(booking, record, key=''):
+    """The recording started in the booking's time (from EARLY before its start to its end) and either has the
+    booked seller among its attendees or was held on the booking's meeting link (D95)."""
     return (record.started_at is not None and booking.starts_at - EARLY <= record.started_at <= booking.ends_at
-            and booking.attendee_email.lower() in _emails(record))
+            and (booking.attendee_email.lower() in _emails(record) or bool(key and meeting_key(booking.link) == key)))
 
 
 def _file(booking, record):
@@ -266,13 +289,24 @@ def _file(booking, record):
         fathom.file_to(record, booking.deal)
 
 
-def match_call(record):
-    """A new recording: the broker's scheduled booking it belongs to (the closest start), joined to it. None if none."""
+def _open(user_id, started_at):
+    return MeetingBooking.objects.filter(user_id=user_id, status='scheduled', call__isnull=True,
+                                         starts_at__lte=started_at + EARLY, ends_at__gte=started_at)
+
+
+def booked_by_link(user_id, started_at, key):
+    """An open booking of the broker held on this meeting link at this time, or None (no booking is joined)."""
+    if not key or started_at is None:
+        return None
+    return next((b for b in _open(user_id, started_at) if meeting_key(b.link) == key), None)
+
+
+def match_call(record, key=''):
+    """A new recording: the broker's scheduled booking it belongs to (the closest start), joined to it. None if none.
+    `key` is the meeting_key of the link Fathom says the call was held on."""
     if record.started_at is None:
         return None
-    candidates = [b for b in MeetingBooking.objects.filter(
-        user_id=record.user_id, status='scheduled', call__isnull=True, starts_at__lte=record.started_at + EARLY,
-        ends_at__gte=record.started_at).select_related('deal') if _fits(b, record)]
+    candidates = [b for b in _open(record.user_id, record.started_at).select_related('deal') if _fits(b, record, key)]
     if not candidates:
         return None
     booking = min(candidates, key=lambda b: abs((b.starts_at - record.started_at).total_seconds()))

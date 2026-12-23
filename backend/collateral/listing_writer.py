@@ -32,6 +32,7 @@ from operations.models import Job
 from . import listing_rules
 from .composition import _money
 from .financial_pages import KEYS as FINANCIAL_KEYS
+from .modules import readable
 from .writer import APPENDIX, INTERNAL_RE, _reason, _tidy, is_active, key_figures, unsupported
 
 KIND = 'listing_write'
@@ -163,7 +164,7 @@ def sources(deal):
     pages, used = [], 0
     cim = approved_cim(deal)
     for page in _pages(cim) if cim else []:
-        text = redact(str(page['body']).strip(), rules)[:MAX_PAGE_CHARS]
+        text = redact(readable(str(page['body'])).strip(), rules)[:MAX_PAGE_CHARS]  # composed pages without markup
         if used + len(text) > MAX_SOURCE_CHARS:
             break
         used += len(text)

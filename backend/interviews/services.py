@@ -61,6 +61,14 @@ def _asks_for_products(words):
     return bool(DESCRIBE_RE.search(words) and PRODUCTS_RE.search(words)) and not NOT_AN_OVERVIEW_RE.search(words)
 
 
+def _call_placeholder(description):
+    """A folder made from a call whose summary says nothing about the business (D98): not an answer to copy."""
+    from deals.fathom import CALL_PLACEHOLDER
+
+    head, tail = CALL_PLACEHOLDER.split('{title}')
+    return description.startswith(head) and description.endswith(tail)
+
+
 def intake_answers(deal, prompts):
     """{index: (answer, source)} for the few questions the broker's intake answers outright (INT-03): the website
     goes into the first question that lists the domains, the business description into the single overview
@@ -71,7 +79,7 @@ def intake_answers(deal, prompts):
         index = next((i for i, w in enumerate(words) if _asks_for_domains(w)), None)
         if index is not None:
             answers[index] = (deal.website, 'From intake: website')
-    if deal.description:
+    if deal.description and not _call_placeholder(deal.description):
         index = next((i for i, w in enumerate(words) if _asks_for_overview(w) and i not in answers), None)
         if index is None:
             index = next((i for i, w in enumerate(words) if _asks_for_products(w) and i not in answers), None)

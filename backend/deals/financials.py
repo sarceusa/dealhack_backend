@@ -31,9 +31,14 @@ from .models import FinancialLine, FinancialReview
 REPORTED = {'revenue': 'revenue', 'grossProfit': 'gross_profit', 'sde': 'sde', 'ebitda': 'ebitda'}
 COMPONENTS = {'cogs': 'cogs', 'netIncome': 'net_income', 'ownerComp': 'owner_comp', 'interest': 'interest', 'taxes': 'taxes',
               'da': 'da'}
-METRICS = {**REPORTED, **COMPONENTS}
+# The detail of a period (D91), all optional: what the business spends to run, and what is tied up in it at the period's end.
+EXPENSES = {'payroll': 'payroll', 'marketing': 'marketing', 'fulfillment': 'fulfillment', 'occupancy': 'occupancy', 'otherOpex': 'other_opex'}
+BALANCES = {'receivables': 'receivables', 'inventory': 'inventory', 'payables': 'payables'}
+METRICS = {**REPORTED, **COMPONENTS, **EXPENSES, **BALANCES}
 LABELS = {'revenue': 'revenue', 'cogs': 'cost of goods sold', 'grossProfit': 'gross profit', 'sde': 'SDE', 'ebitda': 'EBITDA', 'netIncome': 'net income',
-          'ownerComp': 'owner compensation', 'interest': 'interest', 'taxes': 'taxes', 'da': 'depreciation & amortization'}
+          'ownerComp': 'owner compensation', 'interest': 'interest', 'taxes': 'taxes', 'da': 'depreciation & amortization',
+          'payroll': 'payroll', 'marketing': 'marketing', 'fulfillment': 'fulfillment and shipping', 'occupancy': 'rent and occupancy', 'otherOpex': 'other operating costs',
+          'receivables': 'accounts receivable', 'inventory': 'inventory', 'payables': 'accounts payable'}
 ADDBACK_METRIC = 'addback'
 HEADER_ALIASES = {
     'revenue': ('revenue', 'sales', 'total revenue', 'net sales', 'gross sales', 'total sales'),
@@ -42,6 +47,14 @@ HEADER_ALIASES = {
     'ebitda': ('ebitda', 'adjusted ebitda'),
     'netIncome': ('net income', 'net profit'),
     'cogs': ('cogs', 'cost of goods sold', 'cost of sales', 'cost of revenue'),
+    'payroll': ('payroll', 'wages', 'salaries', 'salaries and wages', 'payroll and benefits'),
+    'marketing': ('marketing', 'advertising', 'marketing and advertising', 'sales and marketing'),
+    'fulfillment': ('fulfillment', 'shipping', 'fulfillment and shipping', 'freight out'),
+    'occupancy': ('rent', 'occupancy', 'rent and occupancy', 'rent and utilities'),
+    'otherOpex': ('other operating costs', 'other operating expenses', 'general and administrative', 'g&a'),
+    'interest': ('interest', 'interest expense'), 'taxes': ('taxes', 'income taxes'), 'da': ('depreciation and amortization', 'depreciation & amortization', 'd&a'),
+    'ownerComp': ('owner compensation', "owner's compensation", 'officer compensation'),
+    'receivables': ('accounts receivable', 'receivables'), 'inventory': ('inventory', 'inventories'), 'payables': ('accounts payable', 'payables'),
 }
 MIN_YEAR, MAX_YEAR = 1990, 2100
 CONFLICT_ABS, CONFLICT_PCT = Decimal('1000'), Decimal('0.01')
@@ -222,6 +235,18 @@ def last_approved_review(deal):
 
 # ---- calculation -------------------------------------------------------------------------------
 
+def operating_costs(row):
+    """The period's operating costs when every line of them is entered, else None (a missing line is never taken as zero)."""
+    values = [row.get(k) for k in EXPENSES]
+    return sum(values, Decimal('0')) if all(v is not None for v in values) else None
+
+
+def operating_ebitda(row):
+    """EBITDA from the top down: gross profit less the operating costs (which leave out interest, taxes and depreciation)."""
+    costs = operating_costs(row)
+    return row['grossProfit'] - costs if costs is not None and row.get('grossProfit') is not None else None
+
+
 def compute_period(row, addbacks):
     """Calculated EBITDA / SDE for one year (None while a component is missing) and any material conflicts."""
     accepted = [a for a in addbacks if a['period'] == row['year'] and a['accepted']]
@@ -269,6 +294,13 @@ def reconcile(rows):
         cogs = r.get('cogs')
         if revenue is not None and cogs is not None and gp is not None and is_material_conflict(revenue - cogs, gp):
             reasons.append(f'{y}: revenue minus COGS (${revenue - cogs:,.0f}) does not match gross profit (${gp:,.0f}).')
+        top_down, bottom_up = operating_ebitda(r), compute_period(r, [])['calculatedEbitda']
+        bottom_up = bottom_up if bottom_up is not None else ebitda
+        if top_down is not None and bottom_up is not None and is_material_conflict(top_down, bottom_up):
+            reasons.append(f'{y}: gross profit less operating costs (${top_down:,.0f}) does not match EBITDA (${bottom_up:,.0f}). Check the operating costs; interest, taxes and depreciation do not belong in them.')
+        for key in (*EXPENSES, *BALANCES):
+            if r.get(key) is not None and r[key] < 0:
+                reasons.append(f'{y}: {LABELS[key]} cannot be negative.')
         if revenue is not None and sde is not None and sde > revenue:
             reasons.append(f'{y}: SDE is higher than revenue.')
         if revenue is not None and ebitda is not None and ebitda > revenue:

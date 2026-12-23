@@ -442,6 +442,9 @@ def deal_detail(request, deal_id):
         price_type = 'open' if open_price else ('fixed' if asking else None)
         if (price_type, asking) != (deal.price_type, deal.asking_price):
             deal.price_type, deal.asking_price, changed = price_type, asking, changed + ['askingPrice']
+    if 'isSynthetic' in data:  # a demonstration deal: labelled on every CIM page, never launched
+        if deal.is_synthetic != (data['isSynthetic'] is True):
+            deal.is_synthetic, changed = data['isSynthetic'] is True, changed + ['isSynthetic']
     if 'anonymityTerms' in data:
         terms = data.get('anonymityTerms')
         if isinstance(terms, str):
@@ -648,6 +651,10 @@ def deal_file(request, deal_id, file_id):
         raise ApiError(f'{stored.original_name} cannot be removed. {reason}', status=409)
     stored.deleted_at = timezone.now()
     stored.save(update_fields=['deleted_at', 'updated_at'])
+    if stored.category == StoredFile.Category.IMAGE and stored.cim_use:
+        from collateral.images import mark_emptied
+
+        mark_emptied(deal, stored.cim_use, True)  # the broker deleted a placed picture: the CIM leaves its place empty (D93)
     AuditEvent.objects.create(actor=request.user, organization=deal.organization, deal=deal, action='file.removed',
                               object_type='file', object_id=str(stored.id),
                               data={'name': stored.original_name, 'category': stored.category})

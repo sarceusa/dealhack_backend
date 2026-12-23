@@ -169,8 +169,8 @@ class CimQaTest(CimTestBase):
         self.make_ready()
         self.save_pages()
         from unittest import mock
-        from .tests_cim import fake_render
-        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
+        from .tests_cim import fake_renders
+        with fake_renders():
             body = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'On page 2 show the EBITDA margin'}).json()
         self.assertEqual(body['deal']['cim']['revisionRequests'][0]['category'], 'Financial presentation')
         self.assertEqual(self.send('post', f'{self.url}/cim/revisions',

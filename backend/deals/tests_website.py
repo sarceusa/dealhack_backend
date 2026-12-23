@@ -50,7 +50,7 @@ class FakeWeb:
             raise website.SiteError(f'{host} could not be found')
         return [self.hosts[host]]
 
-    def request(self, url, ip):
+    def request(self, url, ip, most=0):
         self.requested.append(url)
         status, headers, body = self.pages.get(url, (404, HTML, '<p>Not found</p>'))
         if isinstance(body, Exception):
@@ -190,3 +190,55 @@ class PinnedConnectionTest(SimpleTestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'Hello from the pinned address.', body)
         self.assertEqual(seen['host'], f'pinned.invalid:{port}')
+
+
+SHOP = '''<html><head><title>Acme</title><meta property="og:image" content="https://cdn.acme.test/hero.jpg?v=2"></head><body>
+<header><a href="/"><img src="/assets/acme-logo.png" alt="Acme logo"></a></header>
+<img src="//cdn.acme.test/products/liver-bites_400x.jpg" srcset="//cdn.acme.test/products/liver-bites_400x.jpg 400w, //cdn.acme.test/products/liver-bites_1600x.jpg 1600w" alt="Beef liver bites">
+<img src="/pixel.gif" width="1" height="1"><img src="data:image/png;base64,AAAA"><img src="https://tracker.other.test/p.png">
+<a href="/products/salmon-rolls">Salmon rolls</a> <a href="/pages/our-kitchen">Our kitchen</a></body></html>'''
+PRODUCT = '<html><body><img src="https://cdn.acme.test/products/salmon-rolls.jpg" alt="Salmon skin rolls"></body></html>'
+KITCHEN = '<html><body><img src="/images/kitchen-team.jpg" alt="Our team in the kitchen"></body></html>'
+
+
+class SitePicturesTest(SimpleTestCase):
+    """Pictures the company's own pages show, for a CIM without uploaded pictures (D91)."""
+
+    def pictures(self, pages, hosts=None):
+        web = FakeWeb(pages, {'cdn.acme.test': PUBLIC, 'tracker.other.test': PUBLIC, **(hosts or {})})
+        with web.patch():
+            return website.site_pictures('acme.test'), web
+
+    def test_the_logo_the_shared_picture_and_the_largest_size_of_each_are_found(self):
+        found, _web = self.pictures({'https://acme.test/': (200, HTML, SHOP), 'https://acme.test/products/salmon-rolls': (200, HTML, PRODUCT),
+                                     'https://acme.test/pages/our-kitchen': (200, HTML, KITCHEN)})
+        by_url = {p['url']: p for p in found['pictures']}
+        self.assertEqual(found['error'], '')
+        self.assertTrue(by_url['https://acme.test/assets/acme-logo.png']['logo'])
+        self.assertTrue(by_url['https://cdn.acme.test/hero.jpg?v=2']['shared'])
+        self.assertIn('https://cdn.acme.test/products/liver-bites_1600x.jpg', by_url)
+        self.assertNotIn('https://cdn.acme.test/products/liver-bites_400x.jpg', by_url)
+        self.assertEqual(by_url['https://acme.test/images/kitchen-team.jpg']['page'], 'https://acme.test/pages/our-kitchen')
+        self.assertEqual(by_url['https://acme.test/images/kitchen-team.jpg']['alt'], 'Our team in the kitchen')
+        self.assertFalse(any('tracker' in u or 'pixel' in u or u.startswith('data:') for u in by_url))
+
+    def test_a_site_that_refuses_robots_gives_no_pictures(self):
+        found, web = self.pictures({'https://acme.test/robots.txt': (200, {'Content-Type': 'text/plain'}, 'User-agent: *\nDisallow: /'),
+                                    'https://acme.test/': (200, HTML, SHOP)})
+        self.assertEqual(found['pictures'], [])
+        self.assertIn('robots.txt', found['error'])
+        self.assertNotIn('https://acme.test/', web.requested)
+
+    def test_a_picture_is_fetched_only_when_it_is_a_picture(self):
+        import io
+
+        from PIL import Image
+
+        out = io.BytesIO()
+        Image.new('RGB', (900, 600), 'red').save(out, 'JPEG')
+        pages = {'https://cdn.acme.test/a.jpg': (200, {'Content-Type': 'image/jpeg'}, out.getvalue()), 'https://cdn.acme.test/b.jpg': (200, HTML, '<p>no</p>')}
+        web = FakeWeb(pages, {'cdn.acme.test': PUBLIC})
+        with web.patch():
+            self.assertEqual(website.fetch_picture('https://cdn.acme.test/a.jpg'), out.getvalue())
+            with self.assertRaises(website.SiteError):
+                website.fetch_picture('https://cdn.acme.test/b.jpg')

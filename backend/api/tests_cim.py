@@ -1,4 +1,5 @@
 import io
+from contextlib import contextmanager
 import urllib.error
 from unittest import mock, skipUnless
 
@@ -31,6 +32,15 @@ EMU_PER_POINT = 12700
 FIT_SIZES = (10, 8, 6, 4, 3, 2, 1.5, 1)
 
 
+def chart_words(chart):
+    """A chart's categories and its values as the slides write amounts ($1.2M, $350K)."""
+    from collateral.financial_pages import money
+
+    plot = chart.plots[0]
+    values = [v for series in plot.series for v in series.values if v is not None]
+    return ' '.join([str(c) for c in plot.categories] + [money(v, 'USD', compact=True) for v in values])
+
+
 def fake_render(pptx_bytes, timeout=300):
     """Stand-in for LibreOffice: a PDF with one 16:9 page per slide of the PowerPoint. Each text frame's whole text is
     drawn inside the frame (smaller until it fits), and the fonts are named Carlito, as the server renders Calibri, so
@@ -44,6 +54,18 @@ def fake_render(pptx_bytes, timeout=300):
     for slide in deck.slides:
         page = document.new_page(width=960, height=540)
         for shape in slide.shapes:
+            if getattr(shape, 'has_table', False) and shape.has_table:  # every cell's words, small, inside the table
+                left, top = shape.left / EMU_PER_POINT, shape.top / EMU_PER_POINT
+                rect = pymupdf.Rect(left, top, left + shape.width / EMU_PER_POINT, top + shape.height / EMU_PER_POINT)
+                words = ' '.join(cell.text_frame.text for row in shape.table.rows for cell in row.cells)
+                for size in FIT_SIZES:
+                    if not words.strip() or page.insert_textbox(rect, words, fontsize=size) >= 0:
+                        break
+                continue
+            if getattr(shape, 'has_chart', False) and shape.has_chart:  # the names and values a real render prints
+                left, top = shape.left / EMU_PER_POINT, shape.top / EMU_PER_POINT
+                page.insert_textbox(pymupdf.Rect(left, top, left + shape.width / EMU_PER_POINT, top + shape.height / EMU_PER_POINT), chart_words(shape.chart), fontsize=2)
+                continue
             if not shape.has_text_frame or not shape.text_frame.text.strip():
                 continue
             left, top = shape.left / EMU_PER_POINT, shape.top / EMU_PER_POINT
@@ -57,9 +79,14 @@ def fake_render(pptx_bytes, timeout=300):
     return document.tobytes()
 
 
+@contextmanager
 def fake_renders():
-    """Patch the PDF render with fake_render (use as a context manager)."""
-    return mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render)
+    """Patch the PDF render with fake_render. The checks of how a rendered page looks (its type sizes, how full it is,
+    its page number) need a real render, so they are off here; api.tests_cim_quality and api.tests_cim_deck_qa test them."""
+    with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render) as render, \
+            mock.patch('collateral.visual_qa.page_checks', return_value=[]), \
+            mock.patch('collateral.deck_qa.slide_findings', return_value=[]):
+        yield render
 
 
 class CimTestBase(ApiTestBase):
@@ -145,12 +172,12 @@ class CimFlowTest(CimTestBase):
         self.make_ready()
         long_page = [{'title': 'Wall of text', 'body': 'word ' * 2000}]
         cim = self.save_pages(long_page).json()['deal']['cim']
-        self.assertTrue(any('overflow' in f['message'] for f in cim['findings']))
+        self.assertTrue(any('does not fit' in f['message'] for f in cim['findings']))
 
     def test_targeted_revision_creates_new_version(self):
         self.make_ready()
         self.save_pages()
-        with mock.patch('collateral.cim.pptx_to_pdf', side_effect=fake_render):
+        with fake_renders():
             response = self.send('post', f'{self.url}/cim/revisions', {'instruction': 'On page 2 mention the 2025 margin'})
         self.assertEqual(response.status_code, 200, response.content)
         cim = response.json()['deal']['cim']
@@ -318,6 +345,92 @@ class CimImageTest(CimTestBase):
         self.assertTrue(previews)
         self.assertTrue(all(f['category'] == 'cim_page' for f in previews))
         self.assertEqual(self.place(previews[0], use='cover', source='company_supplied').status_code, 400)
+
+    # D94: a picture the deck cannot show is refused when placed, and a placed one it does not draw is reported with the reason.
+    TABLE_PAGES = [{'title': 'Investment Highlights', 'body': 'Recurring revenue and loyal customers.'},
+                   {'title': 'Growth Opportunities', 'body': '## table\nInitiative | Why it pays\nWholesale | Buyers ask for it\nExport | Demand abroad'}]
+
+    def test_a_picture_too_soft_for_a_page_is_refused_with_the_size_it_needs(self):
+        self.make_ready()
+        self.save_pages()
+        wide = self.upload_image('wide.jpg', (800, 533))  # cropped to the page's tall panel it would print at 71 dpi
+        refused = self.place(wide, use='page:2', source='company_supplied')
+        self.assertEqual(refused.status_code, 400, refused.content)
+        self.assertIn('800x533', refused.json()['error'])
+        self.assertIn('570x863', refused.json()['error'])
+        self.assertEqual(self.place(self.upload_image('tall.jpg', (1200, 1400)), use='page:2', source='company_supplied').status_code, 200)
+
+    def test_a_placed_picture_the_deck_does_not_draw_says_why(self):
+        from collateral.models import ReviewItem
+
+        self.make_ready()
+        self.save_pages(self.TABLE_PAGES)
+        shown, second, table = self.upload_image('team.jpg', (1200, 1400)), self.upload_image('more.jpg', (1300, 1500)), self.upload_image('plan.jpg')
+        for image, use in ((shown, 'page:1'), (second, 'page:1#2'), (table, 'page:2')):
+            self.assertEqual(self.place(image, use=use, source='company_supplied').status_code, 200)
+        cim = self.save_pages(self.TABLE_PAGES).json()['deal']['cim']
+        unshown = cim['unshownPictures']
+        self.assertNotIn(shown['_id'], unshown)
+        self.assertIn('one picture', unshown[second['_id']])
+        self.assertIn('table', unshown[table['_id']])
+        self.assertIn('REGENERATE CIM', unshown[table['_id']])
+        version = CimVersion.objects.get(number=cim['number'])
+        found = ReviewItem.objects.filter(cim=version, message__contains='is not shown').values_list('page_number', 'message')
+        self.assertEqual(sorted(n for n, _m in found), [1, 2])
+        self.assertTrue(any('plan.jpg is not shown' in m for _n, m in found))
+
+    def test_a_picture_placed_before_the_size_rule_is_reported_too_small(self):
+        from deals.models import StoredFile
+
+        self.make_ready()
+        self.save_pages()
+        small = self.upload_image('small.jpg', (400, 339))
+        StoredFile.objects.filter(id=small['_id']).update(cim_use='page:1', source_platform='company_supplied')
+        cim = self.save_pages().json()['deal']['cim']
+        self.assertIn('too small', cim['unshownPictures'][small['_id']])
+        self.assertIn('400x339', cim['unshownPictures'][small['_id']])
+        # a version drawn before the reasons were kept: the size alone still says why
+        version = CimVersion.objects.get(number=cim['number'])
+        version.pages = [{k: v for k, v in page.items() if k != 'unshown'} for page in version.pages]
+        version.save(update_fields=['pages'])
+        again = self.client.get(self.url).json()['deal']['cim']
+        self.assertIn('too small', again['unshownPictures'][small['_id']])
+
+    def test_reasons_stay_when_a_picture_elsewhere_changes(self):
+        from deals.models import StoredFile
+
+        self.make_ready()
+        self.save_pages(self.TABLE_PAGES)
+        small, table = self.upload_image('small.jpg', (400, 339)), self.upload_image('plan.jpg', (1600, 1200))
+        StoredFile.objects.filter(id=small['_id']).update(cim_use='page:1', source_platform='company_supplied')
+        self.assertEqual(self.place(table, use='page:2', source='company_supplied').status_code, 200)
+        self.save_pages(self.TABLE_PAGES)
+        cover = self.upload_image('cover.jpg', (1700, 1300))
+        self.assertEqual(self.place(cover, use='cover', source='company_supplied').status_code, 200)  # not applied yet
+        cim = self.client.get(self.url).json()['deal']['cim']
+        self.assertFalse(cim['imagesCurrent'])
+        self.assertIn('too small', cim['unshownPictures'][small['_id']])
+        self.assertIn('table', cim['unshownPictures'][table['_id']])
+        self.assertEqual(cim['pendingPictures'], [cover['_id']])
+
+    def test_a_page_whose_pictures_changed_keeps_only_the_size_reason(self):
+        from deals.models import StoredFile
+
+        self.make_ready()
+        self.save_pages(self.TABLE_PAGES)
+        small, first, second = self.upload_image('small.jpg', (400, 339)), self.upload_image('team.jpg', (1200, 1400)), self.upload_image('more.jpg', (1300, 1500))
+        StoredFile.objects.filter(id=small['_id']).update(cim_use='page:2', source_platform='company_supplied')
+        for image, use in ((first, 'page:1'), (second, 'page:1#2')):
+            self.assertEqual(self.place(image, use=use, source='company_supplied').status_code, 200)
+        cim = self.save_pages(self.TABLE_PAGES).json()['deal']['cim']
+        self.assertIn('one picture', cim['unshownPictures'][second['_id']])
+        self.assertEqual(cim['pendingPictures'], [])
+        self.assertEqual(self.place(first, use='').status_code, 200)  # the second picture now leads page 1
+        StoredFile.objects.filter(id=small['_id']).update(cim_use='page:1#3')  # and the small one moves there too
+        cim = self.client.get(self.url).json()['deal']['cim']
+        self.assertNotIn(second['_id'], cim['unshownPictures'])
+        self.assertIn('too small', cim['unshownPictures'][small['_id']])
+        self.assertEqual(sorted(cim['pendingPictures']), sorted([second['_id'], small['_id']]))
 
 
 @skipUnless(soffice_path(), 'LibreOffice not installed')

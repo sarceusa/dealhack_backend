@@ -270,3 +270,127 @@ class InviteDeliveryTest(ApiTestBase):
         self.sign_out()
         self.sign_in('other@example.com')
         self.assertEqual(self.send('post', f"/api/meetings/bookings/{self.booking['_id']}/resend").status_code, 404)
+
+
+ZOOM = 'https://us05web.zoom.us/j/81234567890?pwd=AbC123'
+
+
+@override_settings(ALLOW_PASTED_LINK=True)
+class BookedCallWithoutTheSellerTest(ApiTestBase):
+    """D95: Fathom lists the guests of the calendar event it recorded from. When that event came from a calendar file
+    (guests dropped) only the broker is listed, so a booked call is joined to its booking by the meeting link it was
+    held on, and a recorded prospect booking becomes a deal folder when automatic folders are on."""
+
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+        self.deal = self.create_deal(companyName='Acme Supplies', sellerName='Ann Owner', sellerEmail='ann@acme.test',
+                                     website='acme.test')
+        self.connection = connect_fathom(self.broker)
+
+    def book(self, **changes):
+        body = {'dealId': None, 'title': 'Oats Overnight First Call', 'attendeeName': 'Qween',
+                'attendeeEmail': 'qween@gmail.com', 'startsAt': START.isoformat(), 'minutes': 15, 'link': ZOOM, **changes}
+        response = self.send('post', '/api/meetings/bookings', body)
+        self.assertEqual(response.status_code, 201, response.content)
+        return MeetingBooking.objects.get(id=response.json()['booking']['_id'])
+
+    def ingest(self, recording_id=7, start=START + timedelta(minutes=7), url='https://us05web.zoom.us/j/81234567890',
+               invitees=None):
+        from deals import fathom
+
+        meeting = {'recording_id': recording_id, 'title': 'Oats Overnight test2', 'recording_start_time': start.isoformat(),
+                   'recording_end_time': (start + timedelta(minutes=4)).isoformat(), 'meeting_url': url,
+                   'share_url': f'https://fathom.video/share/{recording_id}',
+                   'default_summary': {'markdown_formatted': '## Topics\n### Business Overview\n- They make overnight oats.\n## Next Steps\n- Send the questionnaire.'},
+                   'calendar_invitees': invitees if invitees is not None else
+                   [{'name': 'Bea', 'email': self.broker.email, 'is_external': False}]}
+        return fathom.ingest(self.connection, meeting)[0]
+
+    def test_a_booked_call_is_joined_by_its_meeting_link_when_fathom_lists_only_the_broker(self):
+        booking = self.book(dealId=self.deal['_id'], attendeeEmail='ann@acme.test')
+        record = self.ingest()
+        self.assertIsNotNone(record)
+        booking.refresh_from_db()
+        self.assertEqual(booking.call_id, record.id)
+        self.assertEqual(str(record.deal_id), self.deal['_id'])
+
+    def test_the_same_link_at_another_time_is_not_joined(self):
+        booking = self.book()
+        self.assertIsNone(self.ingest(start=START + timedelta(days=1)))  # a personal room reused the next day
+        booking.refresh_from_db()
+        self.assertIsNone(booking.call_id)
+
+    def test_another_meeting_link_is_not_joined(self):
+        booking = self.book()
+        self.assertIsNone(self.ingest(url='https://us05web.zoom.us/j/99999999999'))
+        booking.refresh_from_db()
+        self.assertIsNone(booking.call_id)
+
+    def test_a_recorded_prospect_booking_becomes_a_deal_folder_when_automatic_folders_are_on(self):
+        from deals.models import Deal, StoredFile
+
+        self.connection.auto_create = True
+        self.connection.save()
+        booking = self.book()
+        record = self.ingest()
+        booking.refresh_from_db()
+        record.refresh_from_db()
+        deal = Deal.objects.get(owner_email='qween@gmail.com')
+        self.assertEqual((deal.company_name, deal.owner_name, deal.broker_id), ('Oats Overnight', 'Qween', self.broker.id))
+        self.assertEqual((booking.deal_id, booking.call_id, record.deal_id), (deal.id, record.id, deal.id))
+        self.assertTrue(StoredFile.objects.filter(deal=deal, category='first_call', source_platform='fathom').exists())
+        self.assertIn('overnight oats', deal.description)
+        self.assertNotIn('questionnaire', deal.description)  # the call's next steps are not the business (D98)
+
+    def test_a_recorded_prospect_booking_waits_on_meetings_when_automatic_folders_are_off(self):
+        from deals.models import Deal
+
+        before = Deal.objects.count()
+        booking = self.book()
+        record = self.ingest()
+        booking.refresh_from_db()
+        self.assertEqual((booking.call_id, booking.deal_id, record.deal_id), (record.id, None, None))
+        self.assertEqual(Deal.objects.count(), before)
+
+    def test_a_prospect_booking_with_a_seller_already_on_a_deal_is_filed_to_that_deal(self):
+        from deals.models import Deal
+
+        self.connection.auto_create = True
+        self.connection.save()
+        before = Deal.objects.count()
+        booking = self.book(attendeeEmail='ann@acme.test', attendeeName='Ann Owner')
+        record = self.ingest()
+        booking.refresh_from_db()
+        self.assertEqual(Deal.objects.count(), before)
+        self.assertEqual((str(record.deal_id), str(booking.deal_id)), (self.deal['_id'], self.deal['_id']))
+
+    def test_a_call_with_no_outside_guest_is_listed_as_skipped_once(self):
+        self.assertIsNone(self.ingest())
+        self.assertIsNone(self.ingest())  # read again by "Import past calls"
+        skipped = self.client.get('/api/meetings').json()['skippedCalls']
+        self.assertEqual([s['title'] for s in skipped], ['Oats Overnight test2'])
+        self.assertTrue(skipped[0]['startedAt'].startswith('2027-01-12T15:37'))
+        self.assertFalse(CallRecord.objects.exists())
+
+    def test_the_folder_name_leaves_out_call_words(self):
+        from deals.fathom import company_from_title
+
+        for title, company in (('Oats Overnight First Call', 'Oats Overnight'), ('Oats Overnight First Call1', 'Oats Overnight'),
+                               ('Intro call - Acme Supplies', 'Acme Supplies'), ('Oats Overnight test2', 'Oats Overnight test2'),
+                               ('Acme: discovery meeting', 'Acme'), ('Call with Pat Lee', 'Pat Lee')):
+            self.assertEqual(company_from_title(title), company, title)
+
+    def test_the_meeting_key_names_the_meeting_whatever_the_link_carries(self):
+        from deals.bookings import meeting_key
+
+        same = [('https://us05web.zoom.us/j/81234567890?pwd=AbC', 'https://zoom.us/j/81234567890'),
+                ('https://meet.google.com/abc-defg-hij?authuser=0', 'https://meet.google.com/ABC-DEFG-HIJ'),
+                ('https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=1',
+                 'https://teams.microsoft.com/l/meetup-join/19:meeting_x@thread.v2/0')]
+        for a, b in same:
+            self.assertTrue(meeting_key(a) and meeting_key(a) == meeting_key(b), a)
+        self.assertNotEqual(meeting_key('https://zoom.us/j/81234567890'), meeting_key('https://zoom.us/j/81234567891'))
+        for nothing in ('', None, 'https://fathom.video/calls/945643222', 'https://zoom.us/', 'https://meet.google.com/new',
+                        'https://zoom.us.evil.test/j/81234567890', 'not a link'):
+            self.assertEqual(meeting_key(nothing), '', nothing)

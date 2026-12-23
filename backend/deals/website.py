@@ -126,8 +126,8 @@ class _PinnedHTTPS(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
 
 
-def _request(url, address):
-    """(status, headers with lower-case names, body) of one GET to `address`. Reads at most MAX_BYTES and stops
+def _request(url, address, most=MAX_BYTES):
+    """(status, headers with lower-case names, body) of one GET to `address`. Reads at most `most` bytes and stops
     after PAGE_SECONDS. Raises OSError or http.client.HTTPException on network problems."""
     parts = urlsplit(url)
     port = parts.port or (443 if parts.scheme == 'https' else 80)
@@ -142,24 +142,24 @@ def _request(url, address):
             'Accept-Encoding': 'gzip, identity', 'Accept-Language': 'en'})
         response = connection.getresponse()
         deadline, body = time.monotonic() + PAGE_SECONDS, b''
-        while len(body) < MAX_BYTES and time.monotonic() < deadline:
+        while len(body) < most and time.monotonic() < deadline:
             chunk = response.read(65536)
             if not chunk:
                 break
             body += chunk
-        return response.status, {k.lower(): v for k, v in response.getheaders()}, body[:MAX_BYTES]
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, body[:most]
     finally:
         connection.close()
 
 
-def fetch(url):
+def fetch(url, most=MAX_BYTES):
     """(final url, status, headers, body) of a public page, following up to MAX_REDIRECTS redirects, each checked."""
     for _ in range(MAX_REDIRECTS + 1):
         url = normalize(url)
         host = urlsplit(url).hostname
         address = public_address(host)
         try:
-            status, headers, body = _request(url, address)
+            status, headers, body = _request(url, address, most)
         except (OSError, http.client.HTTPException) as exc:  # includes timeouts and certificate errors
             raise SiteError(f'{host} could not be reached ({type(exc).__name__}).') from exc
         if status in (301, 302, 303, 307, 308) and headers.get('location'):
@@ -368,17 +368,133 @@ def read_site(website):
 CITED_PAGE_CHARS = 60000  # a cited page is read further than a company page: the quote may be anywhere on it
 
 
+MAX_PDF_BYTES, MAX_PDF_PAGES = 12_000_000, 60
+
+
+def pdf_text(body):
+    """The text of a PDF report. SiteError when it is not whole or has no text."""
+    import pymupdf
+
+    try:
+        with pymupdf.open(stream=body, filetype='pdf') as document:
+            return '\n'.join(page.get_text() for _n, page in zip(range(MAX_PDF_PAGES), document))
+    except Exception as exc:  # noqa: BLE001 - a damaged or protected file is a page that cannot be read
+        raise SiteError('The PDF could not be read.') from exc
+
+
 def read_page(url):
-    """{'url', 'title', 'text'} of one public web page a web search cited (robots.txt respected). SiteError when it
-    cannot be read: a private or unknown host, an error answer, a file that is not a web page, or no readable text."""
+    """{'url', 'title', 'text'} of one public web page or PDF report a web search cited (robots.txt respected). SiteError when it
+    cannot be read: a private or unknown host, an error answer, another kind of file, or no readable text."""
     url = normalize(url)
     public_address(urlsplit(url).hostname)
     if not allowed(robots_for(url), url):
         raise SiteError('The page does not allow automated reading (robots.txt).')
-    final, html = get_page(url)
+    report = urlsplit(url).path.lower().endswith('.pdf')
+    if report:
+        final, status, headers, body = fetch(url, MAX_PDF_BYTES)
+        if status >= 400:
+            raise SiteError(f'The website answered HTTP {status}.')
+    else:
+        final, html = get_page(url)
     if urlsplit(final).hostname != urlsplit(url).hostname and not allowed(robots_for(final), final):
         raise SiteError('The page does not allow automated reading (robots.txt).')
-    title, text, _ = extract(html, final)
-    if not text:
+    title, text, _ = ('', pdf_text(body), []) if report else extract(html, final)
+    if not text.strip():
         raise SiteError('The page has no readable text.')
     return {'url': url, 'title': title, 'text': text[:CITED_PAGE_CHARS]}
+
+
+# ---- the company's own pictures (D91) ---------------------------------------------------------------------
+
+MAX_PICTURE_BYTES = 12_000_000
+PICTURE_HOSTS = ('cdn.shopify.com', 'images.squarespace-cdn.com', 'static.wixstatic.com', 'cdn11.bigcommerce.com')  # where shops keep their own pictures
+PICTURE_PAGES = (re.compile(r'/products?/|/collections?/|/shop\b', re.I), re.compile(r'about|story|kitchen|facilit|factory|plant|production|team|how-we|made', re.I))
+SRCSET = re.compile(r'\s*(\S+)\s+(\d+)w\s*(?:,|$)')
+
+
+class _Pictures(HTMLParser):
+    """The pictures a page shows: [{'url', 'alt', 'logo', 'shared'}], the largest size of each, tracking pixels left out."""
+
+    def __init__(self, base):
+        super().__init__(convert_charrefs=True)
+        self.base, self.found = base, []
+
+    def add(self, url, alt='', logo=False, shared=False):
+        url = urljoin(self.base, (url or '').strip())
+        if urlsplit(url).scheme in ('http', 'https'):
+            self.found.append({'url': url, 'alt': ' '.join(unescape(alt or '').split())[:200], 'logo': logo, 'shared': shared})
+
+    def handle_starttag(self, tag, attrs):
+        attrs = {k: v or '' for k, v in attrs}
+        if tag == 'meta' and (attrs.get('property') or attrs.get('name') or '').lower() in ('og:image', 'og:image:secure_url', 'twitter:image'):
+            self.add(attrs.get('content'), shared=True)
+        if tag != 'img' or any(attrs.get(k) in ('1', '0') for k in ('width', 'height')):
+            return
+        sizes = [(int(w), u) for u, w in SRCSET.findall(attrs.get('srcset') or attrs.get('data-srcset') or '')]
+        url = max(sizes)[1] if sizes else attrs.get('src') or attrs.get('data-src')
+        marks = ' '.join(attrs.get(k, '') for k in ('alt', 'class', 'id', 'src')).lower()
+        self.add(url, attrs.get('alt'), logo='logo' in marks)
+
+
+def _picture_host(host, site):
+    host, site = (host or '').lower().removeprefix('www.'), (site or '').lower().removeprefix('www.')
+    return host == site or host.endswith(f'.{site}') or host in PICTURE_HOSTS
+
+
+def site_pictures(website):
+    """{'pictures': [{'url', 'page', 'alt', 'logo', 'shared'}], 'error': ''}: the pictures of the company's home page and up to
+    five of its product, about and production pages, once each, from the site's own hosts only. Public addresses and robots.txt
+    as for reading the site; nothing is downloaded here."""
+    try:
+        home = normalize(website)
+        public_address(urlsplit(home).hostname)
+        rules = robots_for(home)
+        if not allowed(rules, home):
+            raise SiteError('The website does not allow automated reading (robots.txt).')
+        final, html = get_page(home)
+    except SiteError as exc:
+        return {'pictures': [], 'error': str(exc)}
+    site = urlsplit(final).hostname
+    _title, _text, links = extract(html, final)
+    wanted, seen = [], set()
+    for pattern, most in zip(PICTURE_PAGES, (3, 2)):
+        for url, _label in links:
+            key = url.split('?')[0].rstrip('/')
+            if len([w for w in wanted if pattern.search(w)]) < most and same_site(urlsplit(url).hostname, site) and pattern.search(urlsplit(url).path) \
+                    and key not in seen and not SKIP.search(urlsplit(url).path):
+                seen.add(key)
+                wanted.append(url)
+    pages = [(final, html)]
+    for url in wanted[:MAX_PAGES - 1]:
+        if allowed(rules, url):
+            try:
+                pages.append(get_page(url))
+            except SiteError:
+                continue
+    found, known = [], set()
+    for url, body in pages:
+        reader = _Pictures(url)
+        try:
+            reader.feed(body)
+            reader.close()
+        except Exception:  # noqa: BLE001 - broken markup: keep what was read
+            pass
+        for picture in reader.found:
+            if picture['url'] not in known and _picture_host(urlsplit(picture['url']).hostname, site):
+                known.add(picture['url'])
+                found.append({**picture, 'page': url})
+    return {'pictures': found[:60], 'error': '' if found else 'The website shows no pictures that could be read.'}
+
+
+def fetch_picture(url):
+    """The bytes of one picture the company's site shows (robots.txt and public addresses as above). SiteError unless it is a
+    picture of a usual kind."""
+    url = normalize(url) if not url.startswith(('http://', 'https://')) else url
+    public_address(urlsplit(url).hostname)
+    if not allowed(robots_for(url), url):
+        raise SiteError('The website does not allow automated reading (robots.txt).')
+    _final, status, headers, body = fetch(url, MAX_PICTURE_BYTES)
+    kind = (headers.get('content-type') or '').split(';')[0].strip().lower()
+    if status >= 400 or kind not in ('image/jpeg', 'image/png', 'image/webp'):
+        raise SiteError(f'{url} is not a picture ({kind or status}).')
+    return body
