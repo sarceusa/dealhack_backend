@@ -57,16 +57,28 @@ def context_for(deal, pages, pictures, brand):
 
 
 def facts_for(deal, pages):
-    """Up to four facts for the opening page: the snapshot's own rows that are not results, then what the intake knows."""
-    rows = [list(r) for p in pages if p.get('key') == 'executive-summary' for r in p.get('snapshot') or []]
+    """Up to four facts for the opening page: the snapshot's own rows that are not results, then what the intake knows, then
+    the broker's own changes made by a revision request (the page's fact_edits: a new value, or "" to hide the fact; D107)."""
+    opening = [p for p in pages if p.get('key') == 'executive-summary']
+    rows = [list(r) for p in opening for r in p.get('snapshot') or []]
+    edits = {label: value for p in opening for label, value in (p.get('fact_edits') or {}).items()}
     from deals.website import without_tracking
 
+    def first(label):
+        return label.lower().split()[0] if label.strip() else ''
+
     found = [(label, value) for label, value in rows if not re.search(r'revenue|sde|ebitda|margin|profit', label, re.I)]
-    known = {label.lower().split()[0] for label, _v in found if label.strip()}  # "Business type" already says the business (D103)
+    known = {first(label) for label, _v in found} | {first(label) for label in edits}  # "Business type" already says the business (D103)
     for label, value in (('Business', getattr(deal, 'industry', '')), ('Website', getattr(deal, 'website', '')), ('Seller', '')):
         if value and str(value).strip().lower() != 'other' and label.lower() not in known:
             found.append((label, without_tracking(str(value)) if label == 'Website' else str(value).strip()))
-    return [(label, value) for label, value in found if len(value) <= 44][:4]
+    for label, value in edits.items():
+        at = next((i for i, (old, _v) in enumerate(found) if first(old) == first(label)), None)
+        if at is not None:
+            found[at] = (found[at][0], value)
+        elif value:
+            found.append((label, value))
+    return [(label, value) for label, value in found if value and len(value) <= 44][:4]
 
 
 def _cover(deal, brand, pages, ctx, pictures, theme):

@@ -166,7 +166,7 @@ def serialize_cim_page(page):
     return {'title': page.get('title', ''), 'body': page.get('body', ''), 'key': page.get('key', ''),
             'section': page.get('section', ''), 'layout': page.get('layout', ''), 'blocks': page.get('blocks') or [],
             'headline': page.get('headline', ''), 'researchItemIds': page.get('research_item_ids') or [],
-            'points': page.get('points') or [], 'snapshot': page.get('snapshot') or [],
+            'points': page.get('points') or [], 'snapshot': page.get('snapshot') or [], 'factEdits': page.get('fact_edits') or {},
             'sourcesNote': page.get('sources_note', ''), 'template': page.get('template', ''), 'lede': page.get('lede', ''),
             'numbered': bool(page.get('numbered')), 'estimates': bool(page.get('estimates')),
             'slide': page.get('slide'), 'renderFileId': page.get('render_file_id')}

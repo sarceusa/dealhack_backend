@@ -45,8 +45,8 @@ def http_error(url, code, body=None):
 class FakeServices:
     """Answers like Zoom, Google and Microsoft; records every request."""
 
-    def __init__(self, zoom_user=True, google_expired=False):
-        self.calls, self.zoom_user, self.google_expired = [], zoom_user, google_expired
+    def __init__(self, zoom_user=True, google_expired=False, google_refuses=False):
+        self.calls, self.zoom_user, self.google_expired, self.google_refuses = [], zoom_user, google_expired, google_refuses
 
     def __call__(self, request, timeout=None):
         url, method = request.full_url, request.get_method()
@@ -70,6 +70,8 @@ class FakeServices:
         if host == 'openidconnect.googleapis.com':
             return Reply({'email': 'broker@gmail.test'})
         if host == 'www.googleapis.com':
+            if self.google_refuses:
+                raise http_error(url, 403, {'error': {'message': 'Calendar usage limits exceeded.'}})
             if method == 'POST':
                 return Reply({'id': 'gevent1', 'hangoutLink': HANGOUT})
             return Reply({'id': 'gevent1', 'hangoutLink': HANGOUT} if method == 'PATCH' else None, 200 if method == 'PATCH' else 204)
@@ -165,6 +167,70 @@ class ZoomTest(CallServiceTestBase):
         self.assertNotIn('link', calls['choices'])  # D83: DealHack makes the meeting; no pasted link
         with override_settings(ZOOM_CLIENT_SECRET=''):
             self.assertNotIn('zoom', self.client.get('/api/connections/calls').json()['choices'])
+
+
+@override_settings(**ZOOM, **GOOGLE, **MICROSOFT)
+class ZoomOnCalendarTest(CallServiceTestBase):
+    """D108: with the broker's Google or Outlook calendar connected, a Zoom booking is also an event there; the calendar
+    invites the seller, so DealHack sends no email."""
+
+    def test_with_google_connected_the_zoom_meeting_goes_on_google_calendar_and_no_email_is_sent(self):
+        self.connect('google')
+        response = self.book('zoom')
+        self.assertEqual(response.status_code, 201, response.content)
+        booking = response.json()['booking']
+        self.assertEqual((booking['link'], booking['calendar']), (JOIN, 'google'))
+        self.assertEqual(booking['invite'], {'status': 'sent', 'error': '', 'by': 'Google Calendar'})
+        event = self.fake.find('POST', 'googleapis.com/calendar/v3/calendars/primary/events')
+        self.assertEqual(len(event), 1)
+        self.assertIn('sendUpdates=all', event[0][1])
+        self.assertNotIn('conferenceData', event[0][1])  # no Meet room: the call is the Zoom meeting
+        sent = json.loads(event[0][2])
+        self.assertEqual(sent['location'], JOIN)
+        self.assertIn(JOIN, sent['description'])
+        self.assertEqual(sent['attendees'], [{'email': 'ann@acme.test', 'displayName': 'Ann Owner'}])
+        self.assertNotIn('conferenceData', sent)
+        self.assertEqual(MeetingBooking.objects.get().calendar_event_id, 'gevent1')
+        self.assertFalse(EmailMessage.objects.filter(kind__in=['meeting_invite', 'meeting_copy']).exists())
+
+    def test_with_microsoft_connected_the_zoom_meeting_goes_on_outlook(self):
+        self.connect('microsoft')
+        booking = self.book('zoom').json()['booking']
+        self.assertEqual((booking['calendar'], booking['invite']['by']), ('microsoft', 'Outlook'))
+        sent = json.loads(self.fake.find('POST', 'graph.microsoft.com/v1.0/me/events')[0][2])
+        self.assertEqual(sent['location'], {'displayName': JOIN})
+        self.assertIn(JOIN, sent['body']['content'])
+        self.assertNotIn('isOnlineMeeting', sent)  # no Teams room: the call is the Zoom meeting
+        self.assertFalse(EmailMessage.objects.filter(kind='meeting_invite').exists())
+
+    def test_without_a_calendar_dealhack_emails_the_invitation_as_before(self):
+        booking = self.book('zoom').json()['booking']
+        self.assertEqual(booking['calendar'], '')
+        self.assertTrue(EmailMessage.objects.filter(kind='meeting_invite').exists())
+        self.assertTrue(EmailMessage.objects.filter(kind='meeting_copy').exists())
+
+    def test_a_calendar_that_refuses_leaves_the_booking_and_dealhack_emails_it(self):
+        self.connect('google')
+        self.fake.google_refuses = True
+        response = self.book('zoom')
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()['booking']['calendar'], '')
+        self.assertIn('Calendar usage limits exceeded', response.json()['notice'])
+        self.assertTrue(EmailMessage.objects.filter(kind='meeting_invite').exists())
+
+    def test_changing_and_cancelling_change_the_calendar_event_too_without_emails(self):
+        self.connect('google')
+        booking = self.book('zoom').json()['booking']
+        later = (START + timedelta(hours=2)).isoformat()
+        self.assertEqual(self.send('patch', f"/api/meetings/bookings/{booking['_id']}", {'startsAt': later}).status_code, 200)
+        self.assertEqual(len(self.fake.find('PATCH', '/v2/meetings/987654')), 1)
+        patched = self.fake.find('PATCH', 'calendars/primary/events/gevent1')
+        self.assertEqual(len(patched), 1)
+        self.assertIn('sendUpdates=all', patched[0][1])
+        self.assertEqual(self.send('post', f"/api/meetings/bookings/{booking['_id']}/cancel").status_code, 200)
+        self.assertEqual(len(self.fake.find('DELETE', '/v2/meetings/987654')), 1)
+        self.assertEqual(len(self.fake.find('DELETE', 'calendars/primary/events/gevent1')), 1)
+        self.assertFalse(EmailMessage.objects.filter(kind__in=['meeting_invite', 'meeting_copy', 'meeting_cancel']).exists())
 
 
 @override_settings(**GOOGLE)

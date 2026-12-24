@@ -374,6 +374,10 @@ class MeetingBooking(BaseModel):
     # The call service that made the meeting (D81): zoom, google, microsoft, or link (pasted by the broker).
     provider = models.CharField(max_length=20, default='link')
     external_id = models.CharField(max_length=200, blank=True, default='')
+    # D108: a Zoom meeting also put on the broker's connected Google or Outlook calendar, which invites the seller ('' when
+    # DealHack emails the invitation); Google Meet and Teams bookings leave it empty (their meeting is the calendar event).
+    calendar = models.CharField(max_length=20, blank=True, default='')
+    calendar_event_id = models.CharField(max_length=200, blank=True, default='')
 
     class Meta:
         db_table = 'deals_meeting_booking'

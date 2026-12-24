@@ -379,3 +379,51 @@ def cancel_meeting(booking):
     elif booking.provider == 'microsoft':
         _own(booking.user, 'microsoft', 'POST', f'{GRAPH}/me/events/{booking.external_id}/cancel',
              {'comment': 'This meeting was cancelled.'})
+
+
+# ---- a Zoom meeting on the broker's own calendar (D108) -------------------------------------------------------------
+
+def calendar_for(user):
+    """The broker's connected calendar that carries a Zoom meeting and invites the seller: 'google', else 'microsoft',
+    else '' (DealHack emails the invitation)."""
+    return next((p for p in CONNECTED if app_ready(p) and connection(user, p) is not None), '')
+
+
+def _event_body(booking):
+    """The calendar event of a meeting held elsewhere (Zoom): the seller as guest and the join link as its place."""
+    notes = (booking.notes or '').strip()
+    text = (notes + '\n\n' if notes else '') + f'Join: {booking.link}'
+    if booking.calendar == 'google':
+        return {**_google_body(booking), 'description': text, 'location': booking.link}
+    body = _microsoft_body(booking)
+    return {**body, 'body': {'contentType': 'text', 'content': text}, 'location': {'displayName': booking.link}}
+
+
+def create_event(booking, calendar):
+    """Put the booking on the broker's calendar; the calendar invites the seller. Returns the event's id."""
+    booking.calendar = calendar
+    if calendar == 'google':
+        data = _own(booking.user, 'google', 'POST', f'{GOOGLE_EVENTS}?sendUpdates=all', _event_body(booking))
+    else:
+        data = _own(booking.user, 'microsoft', 'POST', f'{GRAPH}/me/events', _event_body(booking))
+    return str(data.get('id', ''))
+
+
+def update_event(booking):
+    if not booking.calendar_event_id:
+        return
+    if booking.calendar == 'google':
+        _own(booking.user, 'google', 'PATCH', f'{GOOGLE_EVENTS}/{booking.calendar_event_id}?sendUpdates=all', _event_body(booking))
+    elif booking.calendar == 'microsoft':
+        _own(booking.user, 'microsoft', 'PATCH', f'{GRAPH}/me/events/{booking.calendar_event_id}', _event_body(booking))
+
+
+def cancel_event(booking):
+    if not booking.calendar_event_id:
+        return
+    if booking.calendar == 'google':
+        _own(booking.user, 'google', 'DELETE', f'{GOOGLE_EVENTS}/{booking.calendar_event_id}?sendUpdates=all')
+    elif booking.calendar == 'microsoft':
+        _own(booking.user, 'microsoft', 'POST', f'{GRAPH}/me/events/{booking.calendar_event_id}/cancel',
+             {'comment': 'The meeting was cancelled.'})
+

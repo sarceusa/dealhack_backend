@@ -177,6 +177,7 @@ def _citations(raw, where):
 # Investment-bank page parts (D79): numbered points, the Executive Summary's snapshot rows, the research sources line.
 MAX_POINTS, MAX_POINT_TITLE, MAX_POINT_TEXT = 6, 120, 700
 MAX_SNAPSHOT, MAX_SNAPSHOT_CELL = 9, 120
+MAX_FACT_LABEL, MAX_FACT_VALUE = 30, 44  # an opening-page fact (deck.facts_for shows values of 44 characters or fewer)
 MAX_SOURCES_NOTE = 300
 # A composed page (D85): its template, the lede under its title, and whether its cards are numbered.
 TEMPLATES = ('feature', 'grid', 'stats-cards', 'flow', 'compare', 'photo-cards', 'highlights', 'timeline', 'chart', 'beside', 'chain')
@@ -234,6 +235,19 @@ def clean_page(page, number):
             rows.append([label, value])
     if rows:
         out['snapshot'] = rows
+    # D107: the broker's changes to the opening page's facts ({label: value}; an empty value hides that fact), made by a
+    # revision request. They apply on top of the snapshot rows and the deal's own lines (deck.facts_for).
+    edits = page.get('fact_edits', page.get('factEdits'))
+    if edits:
+        if not isinstance(edits, dict) or len(edits) > MAX_SNAPSHOT:
+            raise BlockError(f'{where}: fact edits must be at most {MAX_SNAPSHOT} label: value pairs')
+        cleaned = {}
+        for label, value in edits.items():
+            label, value = ' '.join(str(label).split())[:MAX_FACT_LABEL], ' '.join(str(value or '').split())[:MAX_FACT_VALUE]
+            if label:
+                cleaned[label] = value
+        if cleaned:
+            out['fact_edits'] = cleaned
     note = ' '.join(_text(page.get('sources_note', page.get('sourcesNote')), MAX_SOURCES_NOTE, f'{where} sources').split())
     if note:
         out['sources_note'] = note

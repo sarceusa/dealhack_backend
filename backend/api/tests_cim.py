@@ -187,16 +187,18 @@ class CimFlowTest(CimTestBase):
         self.assertEqual(cim['revisionRequests'][0]['status'], 'fixed')
         self.assertEqual(self.send('post', f'{self.url}/cim/revisions', {'instruction': 'no'}).status_code, 400)
 
-    def test_a_request_about_a_picture_is_sent_to_the_images_panel_not_the_text_reviser(self):
+    def test_a_request_about_a_picture_is_accepted_and_planned_by_the_ai(self):
+        """D107 (replaces the up-front refusal): a picture request is no longer sent away to Images; the AI's plan decides."""
+        from operations.ai import AiCall
+
         self.make_ready()
         self.save_pages()
-        for text in ('Page 1 this image dont fit at this CIM', 'Use a photo of a hospital on the cover',
-                     'Remove the picture on page 3'):
-            with self.subTest(text=text):
+        for text in ('Page 1 this image dont fit at this CIM', 'Use a photo of a hospital on the cover'):
+            with self.subTest(text=text), fake_renders():
                 response = self.send('post', f'{self.url}/cim/revisions', {'instruction': text, 'page': 1})
-                self.assertEqual(response.status_code, 400, response.content)
-                self.assertIn('Images', response.json()['error'])
-        self.assertEqual(self.client.get(self.url).json()['deal']['cim']['number'], 1)  # nothing was revised
+                self.assertNotEqual(response.status_code, 400, response.content)
+                self.assertNotIn('Revisions change the text', response.content.decode())
+        self.assertTrue(AiCall.objects.filter(task_type='cim_revision_plan').exists())
 
     @override_settings(AI_PROVIDERS_ENABLED=['openai'], OPENAI_API_KEY='test-key',
                        OPENAI_API_BASE='https://api.openai.test/v1')

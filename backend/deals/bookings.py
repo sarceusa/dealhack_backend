@@ -201,8 +201,8 @@ def send(booking, method='REQUEST'):
 
 def create(user, deal, data):
     """Book the meeting. With a call service the meeting is made there first (its join link goes in the booking);
-    when that fails nothing is saved. Google Calendar and Outlook invite the seller themselves; otherwise DealHack
-    emails the invitation."""
+    when that fails nothing is saved. Google Calendar and Outlook invite the seller themselves, also for a Zoom meeting
+    when the broker's Google or Outlook calendar is connected (D108); otherwise DealHack emails the invitation."""
     from . import callservices
     from .models import FathomConnection
 
@@ -217,8 +217,16 @@ def create(user, deal, data):
             raise BookingError(str(exc))
         if not booking.link:
             raise BookingError(f'{callservices.NAMES[booking.provider]} made the meeting but gave no join link. Try again.')
+    booking.calendar_error = ''
+    calendar = callservices.calendar_for(user) if booking.provider == 'zoom' else ''
+    if calendar:  # D108: the Zoom meeting goes on the broker's own calendar, which invites the seller
+        try:
+            booking.calendar_event_id = callservices.create_event(booking, calendar)
+        except callservices.ServiceError as exc:  # the Zoom meeting is kept; DealHack emails the invitation instead
+            booking.calendar, booking.calendar_event_id = '', ''
+            booking.calendar_error = str(exc)
     booking.save()
-    if booking.provider in callservices.INVITERS:
+    if booking.provider in callservices.INVITERS or booking.calendar:
         booking.invited_at = timezone.now()
         booking.save(update_fields=['invited_at', 'updated_at'])
     elif data.get('sendInvite', True):
@@ -239,10 +247,11 @@ def update(booking, data):
     if booking.provider != 'link' and (timing or 'notes' in fields or 'attendee_name' in fields):
         try:
             callservices.update_meeting(booking)
+            callservices.update_event(booking)
         except callservices.ServiceError as exc:
             raise BookingError(str(exc))
     booking.save()
-    if booking.provider in callservices.INVITERS:
+    if booking.provider in callservices.INVITERS or booking.calendar:
         pass  # Google Calendar or Outlook sent the change to the seller
     elif booking.invited_at and (timing or data.get('sendInvite')):
         send(booking)
@@ -257,12 +266,13 @@ def cancel(booking):
     if booking.provider != 'link':
         try:
             callservices.cancel_meeting(booking)
+            callservices.cancel_event(booking)
         except callservices.ServiceError as exc:
             raise BookingError(str(exc))
     booking.status = 'cancelled'
     booking.sequence += 1
     booking.save(update_fields=['status', 'sequence', 'updated_at'])
-    if booking.invited_at and booking.provider not in callservices.INVITERS:
+    if booking.invited_at and booking.provider not in callservices.INVITERS and not booking.calendar:
         send(booking, 'CANCEL')
     return booking
 
@@ -355,8 +365,8 @@ def invite_state(booking):
 
     from .callservices import INVITERS
 
-    if booking.provider in INVITERS:
-        return {'status': 'sent', 'error': '', 'by': INVITERS[booking.provider]}
+    if booking.provider in INVITERS or booking.calendar in INVITERS:
+        return {'status': 'sent', 'error': '', 'by': INVITERS[booking.calendar or booking.provider]}
     kind = 'meeting_cancel' if booking.status == 'cancelled' else 'meeting_invite'
     message = _latest(booking, kind)
     if message is None:
@@ -386,5 +396,5 @@ def serialize(booking):
             '_id': str(booking.id), 'title': booking.title, 'attendeeName': booking.attendee_name,
             'attendeeEmail': booking.attendee_email, 'startsAt': booking.starts_at.isoformat(), 'endsAt': booking.ends_at.isoformat(),
             'link': booking.link, 'notes': booking.notes, 'status': booking.status, 'invited': bool(booking.invited_at),
-            'provider': booking.provider, 'providerName': NAMES.get(booking.provider, ''),
+            'provider': booking.provider, 'providerName': NAMES.get(booking.provider, ''), 'calendar': booking.calendar,
             'deal': {'_id': str(deal.id), 'code': deal.code, 'company': deal.company_name} if deal else None}

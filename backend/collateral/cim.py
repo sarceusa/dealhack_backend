@@ -400,10 +400,6 @@ def _page_in_text(instruction, count):
     return None
 
 
-# A request about the pictures (revisions only rewrite text; pictures are replaced in the Images panel).
-PICTURE_REQUEST = re.compile(r'\b(?:image|images|picture|pictures|photo|photos|photograph|img)\b', re.I)
-
-
 @transaction.atomic
 def request_revision(deal, instruction, user, category=None, page=None, infer_page=False, scope=None):
     """Queue a revision. `page` (1-based) limits it to that page; without it the whole CIM is in scope and the
@@ -413,9 +409,6 @@ def request_revision(deal, instruction, user, category=None, page=None, infer_pa
     instruction = (instruction or '').strip()
     if len(instruction) < 5:
         raise CimError('Describe the change in a few words')
-    if PICTURE_REQUEST.search(instruction):
-        raise CimError('Revisions change the text. To change a picture, open Images and replace or remove it (a new '
-                       'version is built); to change how a page reads, describe the text.')
     if category and category not in CATEGORY_NAMES:
         raise CimError(f'category must be one of: {", ".join(CATEGORY_NAMES)}')
     if scope and scope not in SCOPE_VALUES:
@@ -454,12 +447,11 @@ def revision_notice(item):
     done = (job.checkpoint or {}) if job else {}
     if not done.get('new_version'):
         return 'Revision applied as a new version.'
-    left = done.get('not_changed') or []
-    return f"Revision applied as version {done['new_version']}" + (f", except {'; '.join(left)}." if left else '.')
+    left, also = done.get('not_changed') or [], done.get('done') or []
+    return (f"Revision applied as version {done['new_version']}" + (f": {'; '.join(also)}" if also else '')
+            + (f", except {'; '.join(left)}." if left else '.'))
 
 
-SCOPE_PROMPT = ('Choose the CIM pages this instruction changes. Return JSON {"pages": [n, ...]} only, '
-                'using the page numbers given.')
 REVISE_PROMPT = ('Revise these CIM pages as the instruction asks. Return JSON {"pages": [{"page": n, "body": "..."}]} '
                  'with only the pages you changed. Do what the instruction asks and leave the rest of the page as it is. New '
                  'content comes only from the page\'s "facts" (a fact marked as an estimate is attributed to management); every '
@@ -473,15 +465,142 @@ REVISE_PROMPT = ('Revise these CIM pages as the instruction asks. Return JSON {"
 NO_CHANGE = 'The AI found no text to change. Say which words or facts to change'
 
 
-def _scope(item, pages, deal, job):
-    if len(pages) == 1:
-        return [1]
-    allowed = set(range(1, len(pages) + 1))
-    prompt = SCOPE_PROMPT + '\n' + json.dumps({'instruction': item.message, 'pages': [
-        {'page': n, 'title': p.get('title', ''), 'excerpt': (p.get('body') or '')[:400]} for n, p in enumerate(pages, start=1)]})
-    text = ai_complete('cim_revision_scope', prompt, deal=deal, job=job, agent='editor', confidential=True,
-                       validate=_checker(scope_problem, allowed))
-    return sorted(set(json.loads(text)['pages']))
+# D107: whatever the broker writes, the AI first works out what it is about and answers with actions from a fixed menu,
+# which the code checks and carries out: page wording, a page title, a fact on the opening page, a picture or the logo; or
+# why it cannot be done and where it is changed instead.
+PLAN_PROMPT = ('A broker asks for a change to their CIM (a confidential information memorandum). Work out what the request is '
+               'about and return the actions that carry it out, as JSON {"actions": [...]} only. Actions: '
+               '{"type": "text", "pages": [n, ...]} rewrites the wording (body text) of these pages; '
+               '{"type": "title", "page": n, "title": "..."} gives page n a new title, as short as the others; '
+               '{"type": "fact", "label": "...", "value": "..."} changes a fact shown on the opening page (its "facts"), '
+               'value "" hides it, a value has at most 44 characters; '
+               '{"type": "picture", "place": "logo" or "cover" or "page:n", "file": "<picture id>" or null} puts one of the '
+               'deal\'s pictures (by its id) in that place, or takes the picture out with null; with "from": "website" instead '
+               'of "file" it takes the company\'s own logo or picture from its website; '
+               '{"type": "cannot", "reason": "..."} says in one sentence for the broker what cannot be done and where it is '
+               'changed instead (figures and charts come from the approved financial review: "Edit figures"; layouts are '
+               'chosen automatically). Use the fewest actions that do what was asked, at most 6. When "page" is given, text '
+               'and title actions are for that page only.')
+MAX_ACTIONS = 6
+PLACE_RE = re.compile(r'^(?:logo|cover|page:(\d+))$')
+MAX_TITLE_WORDS, MAX_TITLE_CHARS = 14, 90
+
+
+def plan_problem(data, allowed, files, page=None):
+    """Why a plan reply is unusable, or None. `allowed`: the page numbers; `files`: ids of the deal's pictures; `page`: the
+    page a one-page request is for."""
+    actions = data.get('actions') if isinstance(data, dict) else None
+    if not isinstance(actions, list) or not actions:
+        return 'expected {"actions": [...]} with at least one action'
+    if len(actions) > MAX_ACTIONS:
+        return f'use at most {MAX_ACTIONS} actions'
+
+    def on_page(number):
+        if not _is_page_number(number) or number not in allowed:
+            return f'page {number} is not a page of this CIM'
+        if page and number != page:
+            return f'this request is for page {page} only, not page {number}'
+        return None
+    for action in actions:
+        kind = action.get('type') if isinstance(action, dict) else None
+        if kind == 'text':
+            numbers = action.get('pages')
+            if not isinstance(numbers, list) or not numbers:
+                return 'a text action needs "pages": [n, ...]'
+            problem = next((p for p in map(on_page, numbers) if p), None)
+        elif kind == 'title':
+            problem = on_page(action.get('page')) or (None if isinstance(action.get('title'), str) and action['title'].strip()
+                                                      else 'a title action needs a "title"')
+        elif kind == 'fact':
+            label, value = action.get('label'), action.get('value')
+            problem = ('a fact needs a "label" of at most 30 characters' if not isinstance(label, str) or not label.strip() or len(label) > 30
+                       else 'a fact "value" is text of at most 44 characters ("" hides the fact)' if not isinstance(value, str) or len(value) > 44
+                       else None)
+        elif kind == 'picture':
+            place = action.get('place')
+            match = PLACE_RE.match(place) if isinstance(place, str) else None
+            problem = ('"place" must be "logo", "cover" or "page:n"' if not match
+                       else f'page {match.group(1)} is not a page of this CIM' if match.group(1) and int(match.group(1)) not in allowed
+                       else None if action.get('from') == 'website'
+                       else 'a picture action needs "file" (a picture id, or null) or "from": "website"' if 'file' not in action
+                       else f'file {action["file"]} is not one of this deal\'s pictures' if action['file'] is not None and action['file'] not in files
+                       else None)
+        elif kind == 'cannot':
+            problem = None if isinstance(action.get('reason'), str) and len(action['reason'].strip()) >= 5 else 'a "cannot" action needs a "reason"'
+        else:
+            problem = f'unknown action type {kind!r}'
+        if problem:
+            return problem
+    return None
+
+
+def _pictures_of(deal):
+    from deals.models import StoredFile
+
+    return list(StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True)
+                .order_by('created_at')[:40])
+
+
+def _plan(item, pages, deal, job):
+    """The actions that carry out the request (D107)."""
+    from . import images as cim_images
+    from .deck import facts_for
+
+    pictures = _pictures_of(deal)
+    facts = facts_for(deal, pages)
+    context = {
+        'instruction': item.message, 'page': item.page_number,
+        'pages': [{'page': n, 'title': p.get('title', ''), 'excerpt': (p.get('body') or '')[:300]} for n, p in enumerate(pages, start=1)],
+        'facts': [{'label': label, 'value': value} for label, value in facts], 'website': deal.website or '',
+        'pictures': [{'id': str(s.id), 'name': s.original_name or 'picture', 'source': s.source_platform or '',
+                      'place': cim_images.use_label(s.cim_use, pages) if s.cim_use else '', 'logo': bool((s.provenance or {}).get('logo'))}
+                     for s in pictures]}
+    from .writer import _reason
+
+    allowed, files = set(range(1, len(pages) + 1)), {str(s.id) for s in pictures}
+    prompt = PLAN_PROMPT + '\n' + json.dumps(context, ensure_ascii=False)
+    check = _checker(lambda data, pages_: plan_problem(data, pages_, files, item.page_number), allowed)
+    try:
+        text = ai_complete('cim_revision_plan', prompt, deal=deal, job=job, agent='editor', confidential=True, validate=check)
+    except AiRejected as exc:  # sent back once with its problem (a request from the page makes one call per attempt)
+        text = ai_complete('cim_revision_plan', f'{prompt}\n\nYour previous reply could not be used: {_reason(exc)}. '
+                           'Reply again in the same format and fix this.', deal=deal, job=job, agent='editor', confidential=True,
+                           validate=check)
+    return json.loads(text)['actions']
+
+
+def _title_problem(title):
+    if len(title) > MAX_TITLE_CHARS or len(title.split()) > MAX_TITLE_WORDS:
+        return f'the new title is too long for its slide (at most {MAX_TITLE_WORDS} words)'
+    return None
+
+
+def _place_picture(deal, action, pages):
+    """Carry out a picture action; returns what was done, in words. Raises images.ImageError."""
+    from deals.models import StoredFile
+
+    from . import autopicture
+    from . import images as cim_images
+
+    place = action['place']
+    where = cim_images.use_label(cim_images.parse_use(place, pages), pages) if place != cim_images.LOGO else 'the logo'
+    if action.get('from') == 'website':
+        stored = autopicture.site_picture(deal, logo=place == cim_images.LOGO)
+        if stored is None:
+            raise cim_images.ImageError("the company's website has no usable " + ('logo' if place == cim_images.LOGO else 'picture'))
+    elif action.get('file') is None:
+        use = cim_images.parse_use(place, pages)
+        stored = StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True, cim_use=use).first()
+        if stored is None:
+            raise cim_images.ImageError(f'there is no picture on {where} to take out')
+        cim_images.set_placement(deal, stored, '', '', '', pages)
+        return f'picture taken off {where}'
+    else:
+        stored = StoredFile.objects.get(deal=deal, id=action['file'])
+    if stored.source_platform not in cim_images.SOURCES:
+        raise cim_images.ImageError(f'say where {stored.original_name or "this picture"} comes from in Images first')
+    cim_images.set_placement(deal, stored, place, stored.source_platform, stored.license_name, pages)
+    return f'{where} set to {stored.original_name or "the chosen picture"}'
 
 
 def _rewrite(item, pages, numbers, deal, job):
@@ -533,10 +652,11 @@ def _rewrite(item, pages, numbers, deal, job):
 
 @handler('cim_revision')
 def revise(job):
-    """Targeted change (OM-08). A request for one page rewrites that page; a whole-CIM request lets the editor
-    pick the affected pages, rewritten a few at a time. It always builds on the latest version, so a request
-    queued before other edits never undoes them. Only page text changes: titles, layouts and blocks stay. A page the AI
-    could not write well stays as it is and is named; the others are still applied."""
+    """Targeted change (OM-08), carried out as the AI's plan says (D107): page wording (a few pages at a time), a page title,
+    a fact on the opening page, a picture or the logo. A one-page request changes that page's text and title only. It
+    always builds on the latest version, so a request queued before other edits never undoes them. What could not be done
+    is named (a page the AI could not write well stays as it is); the rest is still applied as one new version."""
+    from . import images as cim_images
     from .writer import _reason
 
     item = ReviewItem.objects.select_related('deal').get(id=job.checkpoint['review_item_id'])
@@ -551,28 +671,53 @@ def revise(job):
     try:
         if item.page_number and not 1 <= item.page_number <= len(pages):
             raise AiBlocked(f'page {item.page_number} is no longer in the CIM (version {cim.number} has {len(pages)} pages)')
-        targets = [item.page_number] if item.page_number else _scope(item, pages, deal, job)
+        actions = _plan(item, pages, deal, job)
+        targets = sorted({n for a in actions if a['type'] == 'text' for n in a['pages']})
         changes, refused = {}, {}
         for start in range(0, len(targets), REVISION_CHUNK):
             good, bad = _rewrite(item, pages, targets[start:start + REVISION_CHUNK], deal, job)
             changes.update(good)
             refused.update(bad)
         changes = {n: body for n, body in changes.items() if body.strip() != (pages[n - 1].get('body') or '').strip()}
-        left = [named(n, refused[n]) for n in sorted(refused)]
-        if not changes:
+        for number, body in changes.items():
+            pages[number - 1]['body'] = body
+        done, left = [], [named(n, refused[n]) for n in sorted(refused)]
+        for action in actions:
+            if action['type'] == 'title':
+                number, title = action['page'], ' '.join(action['title'].split())
+                problem = _title_problem(title)
+                if problem:
+                    left.append(named(number, problem))
+                elif title != pages[number - 1].get('title'):
+                    pages[number - 1]['title'] = title
+                    done.append(f'page {number} title is now "{title}"')
+            elif action['type'] == 'fact':
+                at = next((i for i, p in enumerate(pages) if p.get('key') == 'executive-summary'), None)
+                label, value = ' '.join(action['label'].split()), ' '.join(action['value'].split())
+                if at is None:
+                    left.append(f'the {label} fact: this CIM has no opening page with facts')
+                    continue
+                pages[at]['fact_edits'] = {**(pages[at].get('fact_edits') or {}), label: value}
+                done.append(f'page {at + 1} facts ({label} ' + (f'shown as {value})' if value else 'hidden)'))
+            elif action['type'] == 'picture':
+                try:
+                    done.append(_place_picture(deal, action, pages))
+                except cim_images.ImageError as exc:
+                    left.append(str(exc).rstrip('.'))
+            elif action['type'] == 'cannot':
+                left.append(action['reason'].strip().rstrip('.'))
+        if not changes and not done:
             raise AiBlocked('; '.join(left) if left else NO_CHANGE)
     except AiBlocked as exc:  # not applied: shown as such, and the broker can send the request again
         ReviewItem.objects.filter(id=item.id).update(status=ReviewItem.Status.REJECTED)
         raise JobBlocked(_reason(exc))
-    for number, body in changes.items():
-        pages[number - 1]['body'] = body
     new = save_pages(deal, pages, None, notes=f'Revision: {item.message[:200]}')
     for number in sorted(refused):
         ReviewItem.objects.create(deal=deal, cim=new, kind=ReviewItem.Kind.FINDING, severity=ReviewItem.Severity.MINOR,
                                   check_type=ReviewItem.CheckType.EDITORIAL, page_number=number,
                                   message=f'The revision "{item.message[:200]}" was not applied to {named(number, refused[number])}.')
     ReviewItem.objects.filter(id=item.id).update(status=ReviewItem.Status.FIXED)
-    return {**job.checkpoint, 'new_version': new.number, 'pages': sorted(changes), 'not_changed': left}
+    return {**job.checkpoint, 'new_version': new.number, 'pages': sorted(changes), 'not_changed': left, 'done': done}
 
 
 # ---- QA waivers ------------------------------------------------------------------------------

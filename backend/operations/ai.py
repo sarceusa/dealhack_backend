@@ -349,6 +349,9 @@ class MockProvider:
         elif task_type == 'cim_revision_scope':  # every page is in scope
             data = json.loads(prompt.split('\n', 1)[1])
             text = json.dumps({'pages': [p['page'] for p in data['pages']]})
+        elif task_type == 'cim_revision_plan':  # the page's wording (a one-page request) or every page's
+            data = json.loads(prompt.split('\n', 1)[1].split('\n\nYour previous reply')[0])
+            text = json.dumps({'actions': [{'type': 'text', 'pages': [data['page']] if data.get('page') else [p['page'] for p in data['pages']]}]})
         elif task_type == 'cim_revision':
             data = json.loads(prompt.split('\n', 1)[1])
             text = json.dumps({'pages': [{'page': p['page'], 'body': f"{p['body']}\n\n(Mock revision applied: {data['instruction']})"}
@@ -459,7 +462,7 @@ class OpenAIProvider:
     raises TruncatedReply."""
     MAX_WAITS = 3
     # Output tokens per task; reasoning counts against them too.
-    MAX_TOKENS = {'interview_tailoring': 3600, 'interview_prefill': 9000, 'cim_revision': 18000, 'cim_revision_scope': 1200,
+    MAX_TOKENS = {'interview_tailoring': 3600, 'interview_prefill': 9000, 'cim_revision': 18000, 'cim_revision_scope': 1200, 'cim_revision_plan': 2000,
                   'research_website': 7500, 'research_industry': 9000, 'cim_write': 9000, 'cim_write_key': 9000,
                   'cim_storyline': 6000, 'interview_edit': 9000,
                   'cim_editor_review': 7500, 'cim_editor_fix': 10500, 'listing_write': 12000, 'listing_edit': 7500,

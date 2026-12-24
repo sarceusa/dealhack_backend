@@ -274,7 +274,10 @@ def booking_create(request):
         booking = bookings.create(request.user, deal, data)
     except bookings.BookingError as exc:
         raise ApiError(str(exc))
-    return JsonResponse({'booking': bookings.serialize(booking)}, status=201)
+    body = {'booking': bookings.serialize(booking)}
+    if getattr(booking, 'calendar_error', ''):  # D108: the calendar refused; DealHack emailed the invitation instead
+        body['notice'] = f'Meeting booked and the invitation emailed: your calendar refused the event ({booking.calendar_error.rstrip(".")}).'
+    return JsonResponse(body, status=201)
 
 
 @api_view('GET')

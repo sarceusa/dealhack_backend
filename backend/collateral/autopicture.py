@@ -222,6 +222,22 @@ def _site_files(deal, found):
     return stored
 
 
+def site_picture(deal, logo=True):
+    """The company's own logo (or, with logo=False, its best other picture) from its website, for a revision request that asks
+    for it (D107). The site's pictures are read now when none is stored yet; None when the site has none."""
+    from deals import website
+
+    def stored():
+        return [s for s in StoredFile.objects.filter(deal=deal, category=StoredFile.Category.IMAGE, deleted_at__isnull=True,
+                                                     source_platform=SITE).order_by('created_at')
+                if bool((s.provenance or {}).get('logo')) == logo]
+    found = stored()
+    if not found and (deal.website or '').strip():
+        _site_files(deal, website.site_pictures(deal.website)['pictures'])
+        found = stored()
+    return found[0] if found else None
+
+
 def _fits(stored, slot):
     """Whether one of the company's pictures suits a place: only the logo is the logo, a product page shows products, the operations
     page shows the work."""
